@@ -1,0 +1,34 @@
+html { background: var(--bg); -webkit-text-size-adjust: 100%; }
+body { font: 16px/1.35 -apple-system, system-ui, sans-serif; color: var(--text); min-height: 100dvh; }
+main { max-width: 620px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px;
+  padding: calc(env(safe-area-inset-top) + 16px) max(16px, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 24px) max(16px, env(safe-area-inset-left)); }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+h1 { font-size: 24px; font-weight: 700; letter-spacing: -.015em; overflow-wrap: anywhere; }
+#weather { color: var(--dim); white-space: nowrap; }
+#offline { background: #3a2413; color: #ffc08f; border-radius: 14px; padding: 10px 14px; font-size: 14px; }
+#asks { display: flex; flex-direction: column; gap: 12px; }
+#asks:empty, #sessions:empty { display: none; }
+.ask .body { max-height: 46dvh; }
+.ask .buttons { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; }
+.ask .buttons button { min-height: 50px; padding: 8px 12px; }
+.ask .buttons .terminal { grid-column: 1 / 3; grid-row: 2; min-height: 44px; margin: 0; }
+.ask pre { font-size: 14.5px; }
+.offline .ask .buttons { pointer-events: none; opacity: .4; }
+.offline #sessions, .offline #meters { opacity: .55; }
+#sessions { margin-inline: -12px; }
+.session:hover { background: none; } .session:active { background: var(--raise); }
+#empty { color: var(--dim); }
+#meters { border-top: 1px solid var(--line); padding-top: 14px; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 16px; }
+#media { border-top: 1px solid var(--line); padding-top: 14px; }
+.media button { width: 44px; height: 44px; }
+
+#tip, details p { color: var(--dim); font-size: 15px; line-height: 1.45; }
+form { display: flex; flex-direction: column; gap: 8px; }
+form label { color: var(--dim); font-size: 14px; margin-top: 8px; }
+form input { background: var(--raise); border: 1px solid var(--line); border-radius: 14px; padding: 13px 14px; font-size: 18px; width: 100%; }
+#code { font: 600 24px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+form button { background: var(--text); color: #000; font-weight: 650; border-radius: 999px; min-height: 50px; margin-top: 12px; }
+form button:disabled { opacity: .5; }
+#problem { color: var(--error); min-height: 1.4em; }
+summary { min-height: 44px; display: flex; align-items: center; color: var(--dim); }
+a { color: var(--working); }

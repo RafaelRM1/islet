@@ -1,0 +1,130 @@
+# Islet
+
+A Dynamic Island for Linux Mint that keeps an eye on Claude Code, Codex and OpenCode. It shows
+what each session is doing, lets you allow or deny permission requests from the desktop or your
+iPhone, and has a system monitor, clock, weather and now playing.
+
+Everything runs on your computer. There is no account and no server of ours.
+
+## Install
+
+```bash
+./install.sh
+```
+
+It lists every file it will touch and asks first. Then start **Islet** from the menu, or run `islet`.
+
+**Codex needs one more step.** It only runs hooks you have trusted: open Codex, type `/hooks`,
+and trust the Islet entries. Sessions that were already open may need a restart.
+
+| Command | What it does |
+| --- | --- |
+| `islet` | Start the island |
+| `islet demo` | Send sample sessions to the running island |
+| `islet doctor` | Show what is installed and connected |
+| `islet wireguard` | Create a private tunnel for the iPhone |
+| `islet uninstall` | Disconnect the agents and remove everything |
+
+The packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`, `python3-cryptography`,
+`gir1.2-webkit2-4.1`) are checked by the installer, which prints the `apt` line if one is missing.
+
+## What the states mean
+
+| State | When |
+| --- | --- |
+| Working | A turn is running, or it left background agents running |
+| Waiting for you | The agent asked a question, has a plan to review, or ended its turn with a question |
+| Needs permission | It is blocked until you allow or deny something |
+| Finished | The turn ended. The time shown is how long the turn took |
+| Error | The turn failed, for example on a rate limit |
+| Ready | Open, but nothing is running (also after you interrupt it) |
+
+Click a session to see its whole last message, your prompt and its folder.
+
+## Answering permission requests
+
+The island opens by itself with the full command, and every other option of the tool call.
+
+- **Allow once** and **Deny** answer the agent. **Answer in terminal** hands the request back to
+  the agent's own prompt.
+- Long requests must be scrolled to the end before Allow unlocks.
+- Buttons ignore clicks for the first 0.7 seconds, so a card that pops up under your cursor
+  cannot take a click meant for something else.
+- Invisible and text-reversing characters are spelled out, like `⟨U+202E⟩`.
+- The island never takes keyboard focus for a request, so typing elsewhere cannot answer it.
+
+With Claude Code and OpenCode the agent's own prompt stays available too, and the first answer
+wins. Codex shows its prompt only after Islet lets go: click **Answer in terminal**, or wait 30
+minutes. Change that under `hold_seconds` in `~/.config/islet/config.json`.
+
+If Islet is not running, the agents behave as if it was not installed. It never allows anything
+on its own.
+
+## iPhone
+
+Phone access is off until you turn it on: open the island, choose **iPhone**, pick a network, then
+**Pair a phone** and follow the steps there.
+
+**On your Wi-Fi.** HTTPS with a certificate made on your computer. Safari shows a warning once
+because no public authority signed it. It only runs on the network you enabled it on.
+
+**From anywhere, with WireGuard.** An encrypted tunnel between the phone and this computer, with
+no account:
+
+```bash
+islet wireguard
+```
+
+It writes the keys, shows a QR code for the WireGuard app, and prints the `sudo` commands to turn
+it on. Away from home, the phone must be able to reach this computer, which usually means
+forwarding UDP 51820 on your router and passing `--endpoint`. Tailscale also works if you already
+use it, but it needs an account.
+
+**If the phone cannot connect**, the firewall is the usual reason. When `ufw` is on, the island
+shows the exact rule to add.
+
+**Limits.** The phone updates live while the app is open. It gets no notifications while closed:
+iOS only delivers those through Apple's push servers, which this app does not use.
+
+A paired phone can approve commands on this computer, so pair only your own. Remove one on the
+island under iPhone.
+
+## How it connects to each agent
+
+| Agent | Official integration | Where |
+| --- | --- | --- |
+| Claude Code | [Hooks](https://code.claude.com/docs/en/hooks) | `~/.claude/settings.json` |
+| Codex | [Hooks](https://developers.openai.com/codex/hooks) | `~/.codex/hooks.json` |
+| OpenCode 2.x, and 1.18.29+ | [Plugin](https://opencode.ai/docs/build/plugins/server) | `~/.config/opencode/plugins/islet.js` |
+
+Your existing settings and hooks are kept, and the original file is saved once as
+`*.before-islet`.
+
+Claude Code has no hook for pressing Esc. Islet notices it by looking for the interruption in the
+session's transcript, whose format is not guaranteed. If that ever changes, the session shows as
+working until Claude Code reports that it is idle, about a minute later.
+
+## Privacy and security
+
+- Hooks talk to a Unix socket only your user can open. The socket accepts events but cannot answer
+  requests.
+- The desktop side opens no network port. The phone server listens on one private address, on one
+  network interface.
+- Phones are paired with a single-use code that lasts five minutes. Their tokens are stored hashed.
+- The local certificate authority is restricted to private addresses and this computer's `.local`
+  name, so it cannot vouch for public websites.
+- Sessions live in memory only. `~/.local/state/islet/decisions.log` records who allowed or denied
+  which tool, without the command.
+- The only internet request is the weather, and only after you set a city. It goes to
+  [Open-Meteo](https://open-meteo.com) with the city's coordinates rounded to about 1 km.
+- Programs running as your user, including an agent you let run freely, could tamper with Islet's
+  files like any others of yours. Islet is a convenient place to answer, not a sandbox.
+
+## Tests
+
+```bash
+python3 -m unittest discover tests            # store, hooks, phone server, TLS, installer
+node --test tests/test_opencode_plugin.mjs    # OpenCode plugin against fake 1.x and 2.x hosts
+python3 tests/island_smoke.py                 # opens the real island and presses its buttons
+python3 tests/agents_e2e.py                   # real Claude Code and Codex against a fake local model
+```

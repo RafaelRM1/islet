@@ -1,0 +1,148 @@
+"""Opens the real island for a few seconds and presses its buttons from inside the page.
+
+Run: python3 tests/island_smoke.py [folder for screenshots]
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+TMP = Path(tempfile.mkdtemp(prefix="islet-ui-", dir=f"/run/user/{os.getuid()}"))
+os.environ.update(ISLET_SOCKET=str(TMP / "s"), XDG_CONFIG_HOME=str(TMP / "cfg"), XDG_STATE_HOME=str(TMP / "state"), XDG_DATA_HOME=str(TMP / "data"))
+from islet import demo, island  # noqa: E402
+from islet.hub import Hub  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+
+shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+hub = Hub()
+hub.start()
+win = island.Island(hub)
+shapes = []
+original = win._shape
+win._shape = lambda rect: (shapes.append(rect), original(rect))
+failures = []
+
+
+def js(code):
+    """Evaluate in the page from the test thread and return the JSON result."""
+    done, out = threading.Event(), []
+
+    def finish(view, result):
+        try:
+            out.append(json.loads(view.evaluate_javascript_finish(result).to_string()))
+        except GLib.Error as e:
+            out.append(f"JS error: {e.message}")
+        done.set()
+    GLib.idle_add(lambda: win.view.evaluate_javascript(f"JSON.stringify((() => {{ {code} }})() ?? null)", -1, None, None, None, finish) and False)
+    done.wait(5)
+    return out[0] if out else "timeout"
+
+
+def check(name, ok, detail=""):
+    print("PASS" if ok else "FAIL", name, "" if ok else detail)
+    if not ok:
+        failures.append(name)
+
+
+def shot(name):
+    if not shots:
+        return
+    done = threading.Event()
+
+    def take():
+        w = win.get_window()
+        Gdk.pixbuf_get_from_window(w, 0, 0, w.get_width(), w.get_height()).savev(str(shots / f"{name}.png"), "png", [], [])
+        done.set()
+    GLib.idle_add(take)
+    done.wait(5)
+
+
+def ask(command):
+    out = {}
+    cwd = "/home/demo/api-server"
+
+    def go():
+        out["reply"] = demo.hook("claude", "d1", "PermissionRequest", cwd, wait=True, tool_name="Bash", tool_input={"command": command})
+    t = threading.Thread(target=go)
+    t.start()
+    return t, out
+
+
+BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; return b.map(x => [x.textContent, x.disabled])"
+
+
+def script():
+    time.sleep(2)
+    check("starts as a small pill", shapes and shapes[-1][3] == 38 and shapes[-1][2] < 100, shapes[-1:])
+    demo.hook("claude", "d1", "UserPromptSubmit", "/home/demo/api-server", prompt="Run the tests")
+    demo.hook("claude", "d1", "PreToolUse", "/home/demo/api-server", tool_name="Bash", tool_input={"command": "npm test"})
+    demo.hook("codex", "d2", "UserPromptSubmit", "/home/demo/storefront", prompt="x")
+    demo.hook("codex", "d2", "Stop", "/home/demo/storefront", last_assistant_message="Checkout is 3x faster now.")
+    time.sleep(1.2)
+    check("pill shows the session that just finished", "storefront" in js("return document.getElementById('pill-text').textContent"))
+    shot("pill")
+    t, out = ask("rm -rf build <img src=x onerror=alert(1)>")
+    time.sleep(0.45)
+    check("opens by itself and ignores clicks at first", all(d for _, d in js(BUTTONS)) and js("return document.getElementById('island').dataset.mode") == "open", js(BUTTONS))
+    js("document.querySelector('.ask .allow').click()")
+    time.sleep(1)
+    check("early click did nothing", t.is_alive())
+    check("agent text is not markup", js("return document.querySelectorAll('.ask pre *').length") == 0)
+    check("clicks outside the island pass through", shapes[-1][2] == 600 and shapes[-1][3] < island.HEIGHT, shapes[-1])
+    shot("ask")
+    js("document.querySelector('.ask .allow').click()")
+    t.join(3)
+    check("Allow reaches the agent", b'"allow"' in out.get("reply", b""), out)
+    time.sleep(1)
+    check("closes again", js("return document.getElementById('island').dataset.mode") == "compact")
+    t, out = ask("\n".join(f"echo step {i}" for i in range(80)) + "\nrm -rf ~")
+    time.sleep(1.5)
+    check("long command must be read before allowing", js(BUTTONS)[2] == ["Scroll to the end to allow", True] and js(BUTTONS)[1] == ["Deny", False], js(BUTTONS))
+    shot("long")
+    js("const b = document.querySelector('.ask .body'); b.scrollTop = b.scrollHeight")
+    time.sleep(0.4)
+    check("reading it unlocks Allow", js(BUTTONS)[2] == ["Allow once", False], js(BUTTONS))
+    js("document.querySelector('.ask .deny').click()")
+    t.join(3)
+    check("Deny reaches the agent", b'"deny"' in out.get("reply", b""), out)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.3)
+    js("document.getElementById('phone').click()")
+    time.sleep(1)
+    check("phone settings list networks", "Turn on" in js("return document.getElementById('phone-view').textContent") or "No private network" in js("return document.getElementById('phone-view').textContent"))
+    shot("phone-off")
+    if js("const b = document.querySelector('#phone-view .soft'); b?.click(); return !!b"):
+        time.sleep(2.5)
+        js("[...document.querySelectorAll('#phone-view button')].find(b => b.textContent === 'Pair a phone')?.click()")
+        time.sleep(1)
+        check("pairing shows a QR code", js("return !!document.querySelector('#phone-view .qr path')"), js("return document.getElementById('phone-view').textContent"))
+        shot("phone-pair")
+        js("[...document.querySelectorAll('#phone-view button')].find(b => b.textContent === 'Turn off phone access').click()")
+        time.sleep(1.5)
+        check("phone access turns off", hub.phone is None)
+    js("document.getElementById('back').click(); document.getElementById('weather').click()")
+    time.sleep(0.5)
+    shot("city")
+    js("document.getElementById('back').click()")
+    time.sleep(0.4)
+    shot("home")
+
+
+def runner():
+    try:
+        script()
+    except Exception as e:  # report, then close the window either way
+        check("no exception", False, repr(e))
+    GLib.idle_add(Gtk.main_quit)
+
+
+threading.Thread(target=runner, daemon=True).start()
+Gtk.main()
+hub.stop()
+shutil.rmtree(TMP, ignore_errors=True)
+sys.exit(bool(failures))

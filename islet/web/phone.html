@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Islet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Islet">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/phone.css">
+</head>
+<body>
+<main id="app" hidden>
+  <header><h1 id="host"></h1><span id="weather"></span></header>
+  <p id="offline" role="status" hidden>Not connected to your computer. What you see may be out of date, so answering is paused.</p>
+  <div id="asks"></div>
+  <div id="sessions"></div>
+  <p id="empty" hidden>No agent sessions right now.</p>
+  <div id="media" class="media" hidden></div>
+  <div id="meters" class="meters"></div>
+</main>
+<main id="pair" hidden>
+  <h1>Pair this iPhone</h1>
+  <p id="tip">For a full-screen app, first tap Share, then Add to Home Screen, and pair from there. The Home Screen app is paired separately from Safari.</p>
+  <form id="form">
+    <label for="code">Code shown on the island</label>
+    <input id="code" autocomplete="one-time-code" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="XXXX-XXXX" required>
+    <label for="name">Name for this phone</label>
+    <input id="name" maxlength="40" value="iPhone" required>
+    <button>Pair</button>
+    <p id="problem" role="alert"></p>
+  </form>
+  <details id="trust" hidden>
+    <summary>Stop Safari’s certificate warning</summary>
+    <p>Only if you want to. <a href="/islet.crt">Download this computer’s certificate</a>, install it in Settings under Profile Downloaded, then switch it on in General, About, Certificate Trust Settings. It is limited to private addresses and cannot vouch for public websites.</p>
+  </details>
+</main>
+<script type="module" src="/phone.js"></script>
+</body>
+</html>
