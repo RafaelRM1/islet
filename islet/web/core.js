@@ -103,7 +103,8 @@ export function keyed(parent, items, build) {
 }
 
 // ---------------------------------------------------------------- sessions
-export function sessionRow(s, previous) {
+// `open` shows the session on its own; without it the row unfolds in place.
+export function sessionRow(s, previous, open_) {
   const open = previous?.getAttribute("aria-expanded") === "true"
   const row = el(
     "button",
@@ -116,7 +117,9 @@ export function sessionRow(s, previous) {
   )
   const more = el("span", { class: "more", text: `${s.message && s.prompt ? `You asked: ${s.prompt}\n` : ""}${s.cwd}`, hidden: !open })
   row.append(more)
+  if (open_) row.removeAttribute("aria-expanded")
   row.addEventListener("click", () => {
+    if (open_) return open_(s)
     const show = row.getAttribute("aria-expanded") !== "true"
     row.setAttribute("aria-expanded", String(show))
     more.hidden = !show
@@ -126,7 +129,7 @@ export function sessionRow(s, previous) {
 
 // ---------------------------------------------------------------- WhatsApp and Discord
 export const messageRow = (open) => (m) =>
-  el("button", { class: "session", "data-state": "idle", title: `Open ${CHATS[m.app]}`, onclick: () => open(m.app) },
+  el("button", { class: "session", "data-state": "idle", onclick: () => open(m) },
     el("span", { class: `mark ${m.app}` }, icon(m.app, 18)),
     el("span", { class: "who" }, el("span", { class: "project", text: m.who }), el("span", { class: "agent", text: CHATS[m.app] })),
     el("span", { class: "side" }, ticking(el("span", { class: "time num" }), () => ago(m.at))),
@@ -135,7 +138,63 @@ export const messageRow = (open) => (m) =>
 // ---------------------------------------------------------------- permission card
 const ARM_DELAY = 700 // a card that pops up under a moving finger or cursor must not take that click
 
+// Claude Code's multiple-choice questions.
+function questionCard(r, decide) {
+  const status = el("div", { class: "warn", role: "status", hidden: true })
+  const send = el("button", { class: "allow", text: "Send answer", disabled: true })
+  const terminal = el("button", { class: "terminal", text: "Answer in terminal", disabled: true })
+  const answers = r.questions.map(() => ({ picked: [], text: "" }))
+  let armed = false
+  let busy = false
+  const refresh = () => {
+    send.disabled = !armed || busy || !answers.every((a) => a.picked.length || a.text.trim())
+    terminal.disabled = !armed || busy
+  }
+  const body = el("div", { class: "body questions" })
+  r.questions.forEach((q, n) => {
+    const a = answers[n]
+    const options = q.options.map((o, i) =>
+      el("button", { class: "option", "aria-pressed": "false", onclick: () => {
+        if (!armed || busy) return
+        const had = a.picked.includes(i)
+        a.picked = q.multi ? (had ? a.picked.filter((x) => x !== i) : [...a.picked, i]) : had ? [] : [i]
+        if (!q.multi && a.picked.length) a.text = other.value = ""
+        paint()
+      } }, el("span", { class: "label", text: o.label }), o.description && el("span", { class: "description", text: o.description })))
+    const other = el("input", { placeholder: "Or write your own answer", "aria-label": "Your own answer", maxlength: "2000", autocomplete: "off" })
+    other.addEventListener("input", () => {
+      a.text = other.value
+      if (!q.multi && a.text.trim()) a.picked = []
+      paint()
+    })
+    const paint = () => {
+      options.forEach((node, i) => node.setAttribute("aria-pressed", String(a.picked.includes(i))))
+      refresh()
+    }
+    body.append(el("section", {}, el("h3", { text: q.multi ? "Choose one or more" : "Choose one" }), el("p", { class: "question", text: q.question }), ...options, other))
+  })
+  const answer = (decision) => async () => {
+    busy = true
+    refresh()
+    const problem = await decide(r.id, decision, decision === "answer" ? answers : undefined)
+    if (problem) {
+      busy = false
+      status.textContent = problem
+      status.hidden = false
+      refresh()
+    }
+  }
+  send.addEventListener("click", answer("answer"))
+  terminal.addEventListener("click", answer("terminal"))
+  setTimeout(() => ((armed = true), refresh()), ARM_DELAY)
+  return el("article", { class: "ask", "aria-label": `${AGENTS[r.agent]} has a question` },
+    el("div", { class: "top" }, el("span", { class: r.agent }, icon(r.agent, 18)), el("h2", { text: r.title }), ticking(el("span", { class: "time num" }), () => duration(now() - r.created)),
+      el("span"), el("div", { class: "from", text: `${AGENTS[r.agent]} in ${r.project} (${r.cwd})` })),
+    body, status, el("div", { class: "buttons" }, terminal, send))
+}
+
 export function askCard(r, decide) {
+  if (r.questions) return questionCard(r, decide)
   const body = el("div", { class: "body", tabindex: "0", "aria-label": "Full request" })
   for (const s of r.sections) body.append(el("section", {}, el("h3", { text: s.label }), el("pre", { text: s.text })))
   const status = el("div", { class: "warn", role: "status", hidden: true })

@@ -54,7 +54,7 @@ from System import Action, Array, Byte, IntPtr  # noqa: E402
 from System.Drawing import Color, Rectangle  # noqa: E402
 from System.IO import MemoryStream  # noqa: E402
 from System.Threading import SynchronizationContext  # noqa: E402
-from System.Windows.Forms import WindowsFormsSynchronizationContext  # noqa: E402
+from System.Windows.Forms import Clipboard, WindowsFormsSynchronizationContext  # noqa: E402
 
 _u = ctypes.WinDLL("user32", use_last_error=True)
 _g = ctypes.WinDLL("gdi32")
@@ -178,7 +178,7 @@ class Island(Bridge):
         for _ in range(2):  # moving to a screen with another scale changes our size
             scale = self._scale()
             width, height = round(WIDTH * scale), round(HEIGHT * scale)
-            _u.SetWindowPos(self.hwnd, HWND_TOPMOST, area.left + (area.right - area.left - width) // 2, area.top, width, height, SWP_NOACTIVATE)
+            _u.SetWindowPos(self.hwnd, HWND_TOPMOST, area.left + (area.right - area.left - width) // 2, area.top + round(self.top() * scale), width, height, SWP_NOACTIVATE)
         if self.controller:
             self.controller.Bounds = Rectangle(0, 0, width, height)
         self._shape(self.rect)
@@ -237,6 +237,12 @@ class Island(Bridge):
         task = self.view.ExecuteScriptAsync(script)
         if done:
             self._then(task, lambda result: done(json.loads(result)))
+
+    def _copy(self, text):
+        try:
+            Clipboard.SetText(text)
+        except Exception:  # another program is holding the clipboard
+            pass
 
     def _quit(self):
         _u.PostQuitMessage(0)

@@ -95,10 +95,17 @@ BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; ret
 
 def check_messages():
     from islet import messages_windows
-    rows, opened = [(1, "com.squirrel.Discord.Discord", ["Old", "from before"], time.time() - 60)], []
+    from islet.toast_windows import Target
+    rows, opened, sent = [(1, "com.squirrel.Discord.Discord", ["Old", "from before"], time.time() - 60)], [], []
+    hub.messages._target = lambda key, app: Target(app, reply="r", box="b") if "WhatsApp" in app else Target(app)
+    hub.messages.reply = lambda mid, text: sent.append((mid[:2], text))
+    win._copy = lambda text: opened.append(text)
+    talk = "return document.getElementById('talk-view').textContent"
+    mode = "return document.getElementById('island').dataset.mode"
+    write = "const b = document.querySelector('#talk-view textarea'); b.value = %s; b.dispatchEvent(new Event('input')); document.getElementById('talk-view').requestSubmit()"
     messages_windows.quiet = lambda: False
     hub.messages._fetch = lambda: list(rows)
-    hub.messages.open = opened.append
+    hub.messages.open = lambda mid: opened.append(mid[:2])
     pill = "return document.getElementById('pill-text').textContent"
     hub.messages.turn(True)
     time.sleep(1.5)
@@ -110,7 +117,27 @@ def check_messages():
     shot("message")
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
-    check("clicking it opens the app", opened == ["whatsapp"] and js("return document.getElementById('island').dataset.mode") == "compact", opened)
+    check("clicking it shows the message and a reply box", "Almoço hoje? <b>oi</b>" in js(talk) and js("return !document.querySelector('#talk-view .field').hidden") and not opened, js(talk))
+    shot("talk")
+    js("document.querySelector('#talk-view .bubble').click()")
+    time.sleep(0.5)
+    check("clicking again opens the app", opened == ["2-"] and js(mode) == "compact", opened)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.5)
+    js("document.querySelectorAll('#messages .session')[0].click()")
+    time.sleep(0.3)
+    js(write % "'Já vou'")
+    time.sleep(0.5)
+    check("the reply goes to WhatsApp", sent == [("2-", "Já vou")] and js(mode) == "compact", sent)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.5)
+    js("document.querySelectorAll('#messages .session')[1].click()")
+    time.sleep(0.3)
+    check("Discord says what will happen", "paste it" in js(talk), js(talk))
+    shot("talk-discord")
+    js(write % "'oi'")
+    time.sleep(0.5)
+    check("Discord gets a copy and opens", opened[1:] == ["oi", "1-"], opened)
     js("document.getElementById('pill').click()")
     time.sleep(0.6)
     check("recent messages are listed", js("return document.querySelectorAll('#messages .session').length") == 2)
@@ -126,6 +153,47 @@ def check_messages():
     check("messages turn off", hub.config.get("messages") == {"on": False} and "Turn on" in js("return document.getElementById('chats-view').textContent"))
     js("document.getElementById('back').click()")
     time.sleep(0.3)
+
+
+def check_claude():
+    """Write to an idle session, and answer a multiple-choice question."""
+    import subprocess as sp
+    hook = lambda *a: sp.Popen([str(sandbox.HOOK), "claude", *a], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE)  # noqa: E731
+    demo.hook("claude", "d9", "UserPromptSubmit", "/home/demo/site", prompt="Build the page")
+    demo.hook("claude", "d9", "Stop", "/home/demo/site", last_assistant_message="The page is ready.\n\nShall I publish it?")
+    p = hook("reply")
+    p.stdin.write(json.dumps({"session_id": "d9", "hook_event_name": "Stop", "cwd": "/home/demo/site"}).encode())
+    p.stdin.close()
+    time.sleep(1)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.5)
+    text = js("return document.getElementById('talk-view').textContent")
+    check("clicking Claude shows its message and a reply box", "Shall I publish it?" in text and js("return !document.querySelector('#talk-view .field').hidden"), text)
+    shot("talk-claude")
+    js("const b = document.querySelector('#talk-view textarea'); b.value = 'half'; b.dispatchEvent(new Event('input'))")
+    t, out = ask("npm publish")
+    time.sleep(1)
+    check("a request does not interrupt typing", js("return !document.getElementById('talk-view').hidden && document.querySelector('#talk-view textarea').value") == "half"
+          and "needs your permission" in js("return document.getElementById('talk-view').innerText"))
+    js("const b = document.querySelector('#talk-view textarea'); b.value = 'Yes, publish'; b.dispatchEvent(new Event('input')); document.getElementById('talk-view').requestSubmit()")
+    check("the message reaches Claude", p.wait(5) == 2 and p.stderr.read().decode().endswith("Yes, publish"))
+    rid = hub.store.snapshot()["requests"][0]["id"]
+    hub.decide(rid, "deny", "test")
+    t.join(3)
+    q = hook()
+    q.stdin.write(json.dumps({"session_id": "d9", "hook_event_name": "PermissionRequest", "cwd": "/home/demo/site", "tool_name": "AskUserQuestion", "tool_input": {"questions": [
+        {"question": "Where should it go?", "header": "Host", "multiSelect": False,
+         "options": [{"label": "Pages", "description": "Free and static"}, {"label": "Server", "description": "Needs a machine"}]}]}}).encode())
+    q.stdin.close()
+    time.sleep(1.6)
+    check("a question shows its options", js("return document.querySelectorAll('.ask .option').length") == 2 and js("return document.querySelector('.ask .allow').disabled"))
+    shot("question")
+    js("document.querySelectorAll('.ask .option')[1].click()")
+    time.sleep(0.2)
+    js("document.querySelector('.ask .allow').click()")
+    check("the answer reaches Claude", q.wait(5) == 0 and json.loads(q.stdout.read())["hookSpecificOutput"]["decision"]["updatedInput"]["answers"] == {"Where should it go?": "Server"})
+    time.sleep(0.8)
+    js("document.activeElement?.blur()")
 
 
 def script():
@@ -164,6 +232,7 @@ def script():
     js("document.querySelector('.ask .deny').click()")
     t.join(3)
     check("Deny reaches the agent", b'"deny"' in out.get("reply", b""), out)
+    check_claude()
     if sandbox.WINDOWS:
         check_messages()
     js("document.getElementById('pill').click()")

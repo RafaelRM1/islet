@@ -54,7 +54,25 @@ class Model(BaseHTTPRequestHandler):
         for e in events:
             self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode())
 
+    def talk(self, body):
+        """Turn 1: a text. Woken by a message from Islet: a question with options. Answered: repeat both."""
+        seen = json.dumps(body.get("messages", []), ensure_ascii=False)
+        usage = {"input_tokens": 1, "output_tokens": 1}
+        tools = {t.get("name") for t in body.get("tools", [])}
+        if "ISLET-SAYS" in seen and "tool_result" not in seen and "AskUserQuestion" in tools:
+            block, stop = {"type": "tool_use", "id": "toolu_q", "name": "AskUserQuestion", "input": {}}, "tool_use"
+            delta = {"type": "input_json_delta", "partial_json": json.dumps({"questions": [{"question": "Which one?", "header": "Pick", "multiSelect": False, "options": [
+                {"label": "Red", "description": "r"}, {"label": "Blue", "description": "b"}]}]})}
+        else:
+            text = "Heard you." + (" Answer arrived." if "Blue" in seen.split("tool_result")[-1] and "tool_result" in seen else "") if "ISLET-SAYS" in seen else "Ready."
+            block, stop, delta = {"type": "text", "text": ""}, "end_turn", {"type": "text_delta", "text": text}
+        return [{"type": "message_start", "message": {"id": "msg_1", "type": "message", "role": "assistant", "model": body.get("model"), "content": [], "stop_reason": None, "stop_sequence": None, "usage": usage}},
+                {"type": "content_block_start", "index": 0, "content_block": block}, {"type": "content_block_delta", "index": 0, "delta": delta},
+                {"type": "content_block_stop", "index": 0}, {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": usage}, {"type": "message_stop"}]
+
     def claude(self, body):
+        if "TALK-TEST" in json.dumps(body.get("messages", [])):
+            return self.talk(body)
         used = "tool_result" in json.dumps(body.get("messages", []))
         tools = {t.get("name") for t in body.get("tools", [])}
         if "Bash" in tools and not used:
@@ -153,6 +171,44 @@ def watch(hub, agent, cwd, decision, screen, pid, end):
     return result
 
 
+def conversation(hub, base, url):
+    """An idle Claude Code session is woken by a message from Islet, then asks a question answered there."""
+    hub.store.sessions.clear()
+    home = TMP / "claude-talk"
+    cwd = home / "demo-project"
+    cwd.mkdir(parents=True)
+    (home / "cfg").mkdir()
+    (home / "cfg/settings.json").write_text(json.dumps(install.with_hooks({}, "claude")))
+    env = {**base, "HOME": str(home), "USERPROFILE": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": "fake",
+           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    # The mode apps use: the session stays open between turns.
+    p = subprocess.Popen([os.environ.get("ISLET_CLAUDE") or shutil.which("claude"), "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                          "--permission-prompt-tool", "stdio"], env=env, cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = []
+    threading.Thread(target=lambda: [out.append(line.decode(errors="replace")) for line in p.stdout], daemon=True).start()
+    session = lambda: next(iter(hub.store.snapshot()["sessions"]), {})  # noqa: E731
+    steps = []
+    try:
+        p.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": "TALK-TEST"}}).encode() + b"\n")
+        p.stdin.flush()
+        steps.append(("goes idle and listens", bool(wait_for(lambda: session().get("canReply") and session()["message"] == "Ready."))))
+        steps.append(("takes the message", hub.reply(session().get("id"), "ISLET-SAYS hello") is None))
+        r = wait_for(lambda: next((r for r in hub.store.snapshot()["requests"] if r.get("questions")), None), 25)
+        steps.append(("wakes and asks", bool(r)))
+        if r:
+            steps.append(("takes the answer", hub.decide(r["id"], "answer", "e2e", [{"picked": [1], "text": ""}])))
+            steps.append(("goes on with it", bool(wait_for(lambda: session().get("message") == "Heard you. Answer arrived.", 25))))
+        steps.append(("listens again", bool(wait_for(lambda: session().get("canReply"), 10))))
+    finally:
+        p.kill()
+        p.wait()
+    ok = all(done for _, done in steps)
+    print(f"{'PASS' if ok else 'FAIL'}  claude talk   {steps}")
+    if not ok:
+        print("".join(out)[-3000:], session())
+    return ok
+
+
 def main():
     which = sys.argv[1:] or (["claude"] if sandbox.WINDOWS else ["claude", "codex"])
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
@@ -195,6 +251,8 @@ def main():
                   f"agent_pid_found={r.get('process') and r['process'][0] == r['pid']} own_prompt_shown={r.get('prompt_visible_meanwhile')}")
             if not ok:
                 print(r["screen"].decode(errors="replace"), [p for p, _ in LOG][-6:], r["request"])
+    if "claude" in which:
+        failed |= not conversation(hub, base, url)
     hub.intake.stop()
     shutil.rmtree(TMP, ignore_errors=True)
     return failed

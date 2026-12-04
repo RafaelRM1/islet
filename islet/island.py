@@ -67,7 +67,7 @@ class Island(Bridge, Gtk.Window):
         display = Gdk.Display.get_default()
         monitor = display.get_primary_monitor() or display.get_monitor(0)
         area = monitor.get_workarea()  # leaves room for a panel at the top
-        self.move(area.x + (area.width - WIDTH) // 2, area.y)
+        self.move(area.x + (area.width - WIDTH) // 2, area.y + self.top())
 
     def _shape(self, rect):
         """Only the island itself takes clicks; the rest of the window is see-through to them."""
@@ -112,6 +112,9 @@ class Island(Bridge, Gtk.Window):
         if on:
             self.present_with_time(Gtk.get_current_event_time())
             self.view.grab_focus()
+
+    def _copy(self, text):
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(text, -1)
 
     def _quit(self):
         Gtk.main_quit()

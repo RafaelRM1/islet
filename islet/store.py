@@ -35,6 +35,22 @@ def clip(text, limit=1200):
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
+def valid_answers(questions, answers):
+    """One answer per question: options that exist, text, or both where several are allowed."""
+    if not isinstance(answers, list) or len(answers) != len(questions):
+        return False
+    for q, a in zip(questions, answers):
+        picked, text = (a.get("picked"), a.get("text", "")) if isinstance(a, dict) else (None, "")
+        if not isinstance(picked, list) or not isinstance(text, str) or len(text) > 2000:
+            return False
+        if any(type(i) is not int or not 0 <= i < len(q["options"]) for i in picked) or len(set(picked)) != len(picked):
+            return False
+        n = len(picked) + bool(text.strip())
+        if n == 0 or (n > 1 and not q["multi"]):
+            return False
+    return True
+
+
 @dataclass
 class Session:
     key: str
@@ -52,12 +68,21 @@ class Session:
     ended: float = None
     proc: tuple = None        # (pid, start time) of the agent process
     transcript: str = None
+    reply: object = None      # Reply, while the agent can take a message from here
 
     def public(self):
         return {"id": self.key, "agent": self.agent, "project": visible(self.project)[0], "cwd": visible(self.cwd)[0],
                 "state": self.state, "message": self.message, "prompt": self.prompt, "activity": self.activity,
                 "started": self.started, "turnStarted": self.turn_started, "turnEnded": self.turn_ended,
-                "updated": self.updated, "ended": self.ended}
+                "updated": self.updated, "ended": self.ended, "canReply": self.reply is not None}
+
+
+class Reply:
+    """An idle agent waiting for the user's next message."""
+
+    def __init__(self):
+        self.text = None
+        self.done = threading.Event()
 
 
 @dataclass
@@ -72,7 +97,8 @@ class Request:
     created: float
     expires: float
     waiters: int = 0
-    decision: str = None      # allow | deny | terminal | gone
+    decision: str = None      # allow | deny | answer | terminal | gone
+    answers: list = None      # for a question: [{"picked": [option numbers], "text": ""}]
     done: threading.Event = field(default_factory=threading.Event)
 
     def public(self):
@@ -130,17 +156,19 @@ class Store:
                     s.turn_ended = now
                 s.state = state
             for k, v in fields.items():
-                setattr(s, k, clip(v) if k in ("message", "prompt", "activity") else v)
+                setattr(s, k, clip(v, 8000 if k == "message" else 1200) if k in ("message", "prompt", "activity") else v)
         self.changed()
 
     def new_turn(self, s, prompt=None):
         with self.lock:
             s.turn_started, s.turn_ended = time.time(), None
         self.drop_requests(s.key)
+        self.close_reply(s)
         self.update(s, "working", activity="", **({"prompt": prompt} if prompt else {}))
 
     def end_session(self, s):
         self.drop_requests(s.key)
+        self.close_reply(s)
         with self.lock:
             s.ended = s.ended or time.time()
             if s.state in ("working", "permission", "waiting"):
@@ -167,6 +195,33 @@ class Store:
         if changed:
             self.changed()
 
+    # -- the user's next message --------------------------------------------
+    def open_reply(self, s):
+        with self.lock:
+            self.close_reply(s)
+            r = s.reply = Reply()
+        self.changed()
+        return r
+
+    def close_reply(self, s, only=None):
+        """Let a waiting agent go without a message."""
+        with self.lock:
+            r = s.reply
+            if r is None or (only and r is not only):
+                return
+            s.reply = None
+            r.done.set()
+        self.changed()
+
+    def send_reply(self, key, text):
+        with self.lock:
+            s = self.sessions.get(key)
+            if s is None or s.reply is None:
+                return False
+            s.reply.text = text
+            self.new_turn(s, text)  # also lets the waiting agent go
+        return True
+
     # -- permission requests ------------------------------------------------
     def open_request(self, s, tool, card, hold, rid=None):
         """Register a request; the same `rid` from a second reporter joins the first."""
@@ -178,16 +233,23 @@ class Store:
                 r = Request(rid, s.key, s.agent, s.project, s.cwd, tool, card, now, now + hold)
                 self.requests[rid] = r
             r.waiters += 1
-            self.update(s, "permission", activity=card["title"])
+            self.update(s, "waiting" if "questions" in card else "permission", activity=card["title"])
         return r
 
-    def decide(self, rid, decision):
+    def decide(self, rid, decision, answers=None):
         """Record the user's answer. False if the request was already settled."""
-        if decision not in ("allow", "deny", "terminal"):
+        if decision not in ("allow", "deny", "terminal", "answer"):
             return False
         with self.lock:
             r = self.requests.get(rid)
             if r is None or r.decision or (decision == "allow" and r.card["tooLarge"]):
+                return False
+            # A question needs an answer, and nothing else can take one.
+            if "questions" in r.card:
+                if decision in ("allow", "deny") or (decision == "answer" and not valid_answers(r.card["questions"], answers)):
+                    return False
+                r.answers = answers
+            elif decision == "answer":
                 return False
             self._settle(r, decision)
         self.changed()
@@ -199,8 +261,8 @@ class Store:
         s = self.sessions.get(r.session)
         if s and not any(o.session == r.session for o in self.requests.values()):
             if decision == "terminal":
-                self.update(s, "permission", activity="Answer in the terminal")
-            elif s.state == "permission":
+                self.update(s, "waiting" if "questions" in r.card else "permission", activity="Answer in the terminal")
+            elif s.state == "permission" or (s.state == "waiting" and "questions" in r.card):
                 self.update(s, "working", activity="Permission denied" if decision == "deny" else s.activity)
         r.done.set()
 

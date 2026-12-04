@@ -10,7 +10,7 @@ PAGE_FILES = {"desktop.html", "desktop.css", "desktop.js", "base.css", "core.js"
 
 
 class Bridge:
-    """Mixed into the window. It must provide _later, _after, _evaluate, _shape, _focus and _quit."""
+    """Mixed into the window. It must provide _later, _after, _evaluate, _shape, _focus, _copy and _quit."""
 
     def connect_hub(self, hub):
         self.hub = hub
@@ -22,6 +22,10 @@ class Bridge:
         hub.phone_listeners.append(lambda: self.push("phone"))
         if hub.messages:
             hub.messages.listeners.append(lambda: self.push("messages"))
+
+    def top(self):
+        value = self.hub.config.get("top")
+        return min(max(value, 0), 300) if isinstance(value, int) else 0
 
     def page(self, name):
         """(type, bytes) of something the page may load, or None."""
@@ -74,11 +78,13 @@ class Bridge:
         elif op == "focus":
             self._focus(m["on"])
         elif op == "decide":
-            self._call("reply", m["reply"], hub.decide(m["id"], m["decision"], "island"))
+            self._call("reply", m["reply"], hub.decide(m["id"], m["decision"], "island", m.get("answers")))
         elif op == "quit":
             self._quit()
-        elif op == "messages.open":
-            hub.messages.open(m["app"])
+        elif op == "session.reply":
+            self._call("reply", m["reply"], hub.reply(m["id"], m["text"]))
+        elif op == "copy":
+            self._copy(m["text"])
         elif op == "messages.turn":
             hub.messages.turn(m["on"])
         elif op == "messages.settings":
@@ -92,13 +98,21 @@ class Bridge:
         elif op == "phone.revoke":
             hub.pairing.revoke(m["id"])
             self.push("phone")
-        elif op in ("phone.on", "phone.off", "media", "weather"):
+        elif op in ("phone.on", "phone.off", "media", "weather", "messages.open", "messages.reply", "session.open"):
+            if op.endswith(".open"):
+                self.before = None  # the keyboard goes to the window we open, not back to the last one
             threading.Thread(target=self._slow, args=(op, m), daemon=True).start()
 
     def _slow(self, op, m):
         if op == "media":
             self.hub.media.control(m["action"])
             self.hub.kick.set()
+        elif op == "messages.open":
+            self.hub.messages.open(m["id"])
+        elif op == "messages.reply":
+            self._later(self._call, "reply", m["reply"], self.hub.messages.reply(m["id"], m["text"]))
+        elif op == "session.open":
+            self._later(self._call, "reply", m["reply"], self.hub.open_session(m["id"]))
         elif op == "weather":
             self._later(self._call, "reply", m["reply"], self.hub.set_city(m["city"]))
         else:

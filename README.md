@@ -53,7 +53,21 @@ On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`
 | Error | The turn failed, for example on a rate limit |
 | Ready | Open, but nothing is running (also after you interrupt it) |
 
-Click a session to see its whole last message, your prompt and its folder.
+Click a session to see its whole last message, your prompt and its folder. On Windows, click the
+message again to bring that agent's app or terminal forward.
+
+To move the island down, for example below your browser's tabs, set `"top": 34` (pixels) in
+`config.json` and start Islet again.
+
+## Writing to Claude Code
+
+When a Claude Code turn ends, open its session on the island, write, and press Enter. The session
+wakes up and goes on. Its multiple-choice questions appear on the island with their options, and you
+can pick one or write your own answer.
+
+This uses a [background hook](https://code.claude.com/docs/en/hooks) that waits after each turn, so
+Claude sees your text as a note from Islet and it does not show as a message you typed. Plans are still
+reviewed in Claude Code itself. Codex and OpenCode have no such way in: reply in their own window.
 
 ## Answering permission requests
 
@@ -65,7 +79,7 @@ The island opens by itself with the full command, and every other option of the 
 - Buttons ignore clicks for the first 0.7 seconds, so a card that pops up under your cursor
   cannot take a click meant for something else.
 - Invisible and text-reversing characters are spelled out, like `⟨U+202E⟩`.
-- The island never takes keyboard focus for a request, so typing elsewhere cannot answer it.
+- The island never takes keyboard focus for a request until you click a text box in it, so typing elsewhere cannot answer it.
 
 With Claude Code and OpenCode the agent's own prompt stays available too, and the first answer
 wins. Codex shows its prompt only after Islet lets go: click **Answer in terminal**, or wait 30
@@ -135,7 +149,8 @@ working until Claude Code reports that it is idle, about a minute later.
   (`%LOCALAPPDATA%\Islet\state` on Windows) records who allowed or denied which tool, without the
   command.
 - On Windows, WhatsApp and Discord messages appear only after you turn them on. They come from the
-  notifications already on the computer, stay in memory and never go to the phone.
+  notifications already on the computer, stay in memory and never go to the phone. A reply is handed to
+  the app through its own notification, only when you send it.
 - The only internet request Islet makes is the weather, and only after you set a city. It goes to
   [Open-Meteo](https://open-meteo.com) with the city's coordinates rounded to about 1 km.
 - Programs running as your user, including an agent you let run freely, could tamper with Islet's
@@ -172,7 +187,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Hooks | Unix socket (`link_unix.py`) | Named pipe (`link_windows.py`) |
 | Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
-| WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`) |
+| WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 
 Everything else is shared.

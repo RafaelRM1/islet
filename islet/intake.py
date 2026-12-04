@@ -42,7 +42,11 @@ class Intake:
                 conn.settimeout(5)
                 head, payload = self._read(conn)
                 agent = head.get("agent")
-                ask = adapters.handle(self.store, agent, payload, link.agent_process(pid, agent == "opencode"))
+                proc = link.agent_process(pid, agent == "opencode")
+                if head.get("reply"):
+                    s = adapters.next_message(self.store, agent, payload, proc)
+                    return self._hold_reply(conn, s) if s else None
+                ask = adapters.handle(self.store, agent, payload, proc)
                 if ask and head.get("wait"):
                     self._hold(conn, agent, ask)
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -74,6 +78,18 @@ class Intake:
             raise ValueError("payload must be an object")
         return head, payload
 
+    def _hold_reply(self, conn, s):
+        """Keep the agent's background hook waiting until the user writes, or goes on elsewhere."""
+        r, end = self.store.open_reply(s), time.time() + self.config.get("hold_seconds").get(s.agent, 1800)
+        try:
+            while not r.done.wait(0.2):
+                if link.hung_up(conn) or time.time() > end:
+                    return
+            if r.text:
+                conn.sendall(adapters.message_text(r.text))
+        finally:
+            self.store.close_reply(s, only=r)
+
     def _hold(self, conn, agent, ask):
         hold = self.config.get("hold_seconds").get(agent, 1800)
         r = self.store.open_request(ask.session, ask.tool, ask.card, hold, ask.rid)
@@ -83,7 +99,7 @@ class Intake:
                     return  # the agent closed the hook: answered over there
                 if time.time() > r.expires:
                     self.store.decide(r.id, "terminal")
-            answer = ask.encode(r.decision)
+            answer = ask.encode(r.decision, r.answers) if r.decision == "answer" else ask.encode(r.decision)
             if answer:
                 conn.sendall(answer)
         finally:

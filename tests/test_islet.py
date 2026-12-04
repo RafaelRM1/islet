@@ -89,8 +89,29 @@ class Events(unittest.TestCase):
         self.assertEqual(self.s()["state"], "waiting")
         self.assertIsNotNone(self.s()["turnEnded"])
         self.send("UserPromptSubmit", prompt="the first")
-        self.assertIsNone(self.send("PermissionRequest", tool_name="AskUserQuestion", tool_input={"questions": [{"question": "A or B?"}]}))
+        self.assertIsNone(self.send("PermissionRequest", tool_name="AskUserQuestion", tool_input={"questions": [{"question": "A or B?"}]}), "unknown shape")
         self.assertEqual((self.s()["state"], self.s()["message"]), ("waiting", "A or B?"))
+
+    def test_question_is_answered_with_its_options(self):
+        data = {"questions": [{"question": "Which?", "header": "H", "options": [{"label": "A\u202e", "description": "a"}, {"label": "B", "description": "b"}], "multiSelect": False},
+                              {"question": "Extras?", "header": "E", "options": [{"label": "X"}, {"label": "Y"}], "multiSelect": True}]}
+        self.send("UserPromptSubmit", prompt="x")
+        ask = self.send("PermissionRequest", tool_name="AskUserQuestion", tool_input=data)
+        self.assertEqual(ask.card["questions"][0]["options"][0]["label"], "A⟨U+202E⟩")
+        r = self.store.open_request(ask.session, ask.tool, ask.card, 60)
+        self.assertEqual(self.s()["state"], "waiting")
+        ok = [{"picked": [0], "text": ""}, {"picked": [1, 0], "text": "Z"}]
+        for decision, answers in (("allow", None), ("deny", None), ("answer", None), ("answer", ok[:1]), ("answer", [{"picked": [2], "text": ""}, ok[1]]),
+                                  ("answer", [{"picked": [0, 1], "text": ""}, ok[1]]), ("answer", [{"picked": [True], "text": ""}, ok[1]]), ("answer", [{"picked": [], "text": " "}, ok[1]])):
+            self.assertFalse(self.store.decide(r.id, decision, answers), (decision, answers))
+        self.assertTrue(self.store.decide(r.id, "answer", ok))
+        out = json.loads(ask.encode(r.decision, r.answers))["hookSpecificOutput"]["decision"]
+        self.assertEqual(out["updatedInput"], {**data, "answers": {"Which?": "A\u202e", "Extras?": "X, Y, Z"}})
+        self.assertEqual((out["behavior"], self.s()["state"]), ("allow", "working"))
+        plain = self.send("PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+        p = self.store.open_request(plain.session, plain.tool, plain.card, 60)
+        self.assertFalse(self.store.decide(p.id, "answer", []), "only questions take answers")
+        self.assertIsNone(self.send("PermissionRequest", "codex", tool_name="AskUserQuestion", tool_input=data))
 
     def test_background_agents_keep_it_working(self):
         self.send("UserPromptSubmit", prompt="x")
@@ -238,6 +259,44 @@ class Live(unittest.TestCase):
         p, r = self.ask(sid="old")
         self.hub.store.requests[r["id"]].expires = 0
         self.assertEqual((p.wait(5), p.stdout.read()), (0, b""))
+
+    def listen(self, sid):
+        p = subprocess.Popen([str(sandbox.HOOK), "claude", "reply"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(lambda: (p.kill(), p.wait(), p.stdout.close(), p.stderr.close()))
+        p.stdin.write(json.dumps({"session_id": sid, "hook_event_name": "Stop", "cwd": "/tmp/p"}).encode())
+        p.stdin.close()
+        return p
+
+    def session(self, sid):
+        return next((s for s in self.hub.store.snapshot()["sessions"] if s["id"] == f"claude:{sid}"), {})
+
+    def test_message_wakes_an_idle_session(self):
+        p = self.listen("idle")
+        until(lambda: self.session("idle").get("canReply"))
+        self.assertIsNotNone(self.hub.reply("claude:idle", "  "))
+        self.assertIsNone(self.hub.reply("claude:idle", "go on → ação"))
+        self.assertEqual((p.wait(5), p.stdout.read()), (2, b""))
+        self.assertTrue(p.stderr.read().decode().endswith("\n\ngo on → ação"))
+        s = self.session("idle")
+        self.assertEqual((s["state"], s["prompt"], s["canReply"]), ("working", "go on → ação", False))
+        self.assertIsNotNone(self.hub.reply("claude:idle", "again"), "one message per turn")
+
+    def test_typing_in_the_agent_releases_the_wait(self):
+        p = self.listen("typed")
+        until(lambda: self.session("typed").get("canReply"))
+        self.hook(session_id="typed", hook_event_name="UserPromptSubmit", prompt="x").communicate()
+        self.assertEqual((p.wait(5), p.stdout.read(), p.stderr.read()), (0, b"", b""))
+        p = self.listen("typed")
+        until(lambda: self.session("typed").get("canReply"))
+        p.kill()
+        until(lambda: not self.session("typed")["canReply"])
+
+    def test_socket_cannot_write_to_an_agent(self):
+        p = self.listen("quiet")
+        until(lambda: self.session("quiet").get("canReply"))
+        demo.send("claude", {"session_id": "quiet", "hook_event_name": "Notification", "text": "do it", "reply": "do it"})
+        self.assertIsNone(p.poll())
+        self.assertEqual(self.request("POST", "/api/reply", {"id": "claude:quiet", "text": "x"}, self.token)[0], 404, "the phone cannot either")
 
     def test_islet_not_running(self):
         r = subprocess.run([str(sandbox.HOOK), "claude"], input=b'{"hook_event_name":"PermissionRequest"}',
@@ -436,23 +495,52 @@ class Windows(unittest.TestCase):
         m = mw.Messages(mock.Mock())
         self.assertFalse(hubmod.Hub().config.get("messages")["on"], "off until the user turns it on")
         rows = [(1, "com.squirrel.Discord.Discord", ["Bia (#geral)", "oi\n\u202etudo\u0007 bem? \U0001f469\u200d\U0001f4bb"], 100.0),
-                (2, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", ["Ana", "x" * 900], 200.0),
+                (2, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", ["Ana", "x" * 5000], 200.0),
                 (3, "Microsoft.Outlook", ["Bank", "secret"], 300.0), (4, "com.squirrel.Discord.Discord", ["", " "], 400.0)]
         with mock.patch.object(m, "_fetch", lambda: rows):
             state = m._read()
         self.assertEqual([(i["app"], i["who"]) for i in state["items"]], [("whatsapp", "Ana"), ("discord", "Bia (#geral)")])
         self.assertEqual(state["items"][1]["text"], "oi tudo bem? \U0001f469\u200d\U0001f4bb")
-        self.assertEqual(len(state["items"][0]["text"]), 301)
+        self.assertEqual(len(state["items"][0]["text"]), 2001)
         with mock.patch.object(m, "_fetch", lambda: None):
             self.assertEqual((m._read()["allowed"], m._read()["items"]), (False, []))
-        with mock.patch.object(mw.os, "startfile") as start:
-            m.open("discord")
+
+    def test_reply_goes_through_the_notification(self):
+        from islet import messages_windows as mw, toast_windows as toast
+        app = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
+        xml = ("<toast launch='action=open&amp;chat=1'><visual/><actions><input id='box' type='text'/><action content='Mute' arguments='mute' activationType='background'/>"
+               "<action content='Reply' arguments='action=reply&amp;chat=1' activationType='background' hint-inputId='box'/></actions></toast>")
+        target = toast.parse(app, xml)
+        self.assertEqual((target.launch, target.reply, target.box), ("action=open&chat=1", "action=reply&chat=1", "box"))
+        discord = toast.parse("com.squirrel.Discord.Discord", "<toast><visual/></toast>")
+        self.assertEqual((discord.launch, discord.reply), (None, None))
+        self.assertIsNone(toast.parse(app, b"<broken").reply)
+        m = mw.Messages(mock.Mock())
+        m._target = lambda key, app_id: {1: target, 2: discord}[key]
+        m._fetch = lambda: [(1, app, ["Ana", "oi"], 100.0), (2, discord.app_id, ["Bia", "oi"], 90.0)]
+        items = m._read()["items"]
+        self.assertEqual([i["canReply"] for i in items], [True, False])
+        with mock.patch.object(toast, "_activate") as call, mock.patch.object(toast.os, "startfile") as start, mock.patch.object(mw, "UserNotificationListener"):
+            self.assertIsNotNone(m.reply(items[1]["id"], "x"))
+            self.assertIsNotNone(m.reply("unknown", "x"))
+            self.assertIsNotNone(m.reply(items[0]["id"], "  "))
+            call.assert_not_called()
+            m._fetch = lambda: []  # read elsewhere while the user was typing
+            m._read()
+            self.assertIsNone(m.reply(items[0]["id"], "já vou\n"))
+            call.assert_called_once_with(app, "action=reply&chat=1", {"box": "já vou"})
+            self.assertIsNotNone(m.reply(items[0]["id"], "twice"))
+            m.open(items[0]["id"])
+            call.assert_called_with(app, "action=open&chat=1", {})
+            m.open(items[1]["id"])
             m.open("..\\evil")
             start.assert_called_once_with(r"shell:AppsFolder\com.squirrel.Discord.Discord")
 
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual((claude["command"], claude["args"]), (str(install.HOOK), ["claude"]))
+        stop = install.with_hooks({}, "claude")["hooks"]["Stop"]
+        self.assertEqual((stop[1]["hooks"][0]["args"], stop[1]["hooks"][0]["asyncRewake"]), (["claude", "reply"], True))
         codex = install.with_hooks({}, "codex")["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual(codex["command"], codex["commandWindows"])
         for shell in (["cmd", "/d", "/c"], ["powershell", "-NoProfile", "-Command"]):

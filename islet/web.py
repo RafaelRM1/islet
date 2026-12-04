@@ -173,7 +173,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(415, {"error": "expected JSON"})
         try:
             size = int(self.headers.get("Content-Length", ""))
-            if not 0 < size <= 4096:
+            if not 0 < size <= 16384:
                 raise ValueError
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
@@ -195,7 +195,7 @@ class Handler(BaseHTTPRequestHandler):
         if not device:
             return self.reply(401, {"error": "not paired"})
         if self.path == "/api/decide":
-            ok = hub.decide(str(body.get("id")), body.get("decision"), f"phone: {device['name']}")
+            ok = hub.decide(str(body.get("id")), body.get("decision"), f"phone: {device['name']}", body.get("answers"))
             return self.reply(200, {"ok": True}) if ok else self.reply(409, {"error": "This request was already answered."})
         if self.path == "/api/media":
             hub.media.control(body.get("action"))

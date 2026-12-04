@@ -63,6 +63,14 @@ svg { display: block; flex: none; }
 .ask section + section { border-top: 1px solid var(--line); }
 .ask h3 { font-size: .78em; font-weight: 600; color: var(--dim); padding: 9px 12px 0; }
 .ask pre { font-family: var(--mono); font-size: .95em; line-height: 1.5; padding: 4px 12px 10px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; tab-size: 4; user-select: text; -webkit-user-select: text; }
+.ask .questions { padding: 2px 12px 12px; }
+.ask .questions h3 { padding: 10px 0 0; }
+.ask .questions section + section { margin-top: 12px; }
+.ask .question { padding: 3px 0 8px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ask .option { display: block; width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-bottom: 6px; overflow-wrap: anywhere; }
+.ask .option:hover { background: var(--raise); } .ask .option[aria-pressed=true] { border-color: var(--waiting); background: #f0c24b1f; }
+.ask .option .label { display: block; font-weight: 600; } .ask .option .description { display: block; color: var(--dim); font-size: .88em; line-height: 1.4; }
+.ask .questions input { width: 100%; background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .ask .note { color: var(--dim); font-size: .88em; line-height: 1.4; overflow-wrap: anywhere; }
 .ask .warn { color: var(--permission); font-size: .88em; line-height: 1.4; }
 .ask .buttons { display: flex; gap: 8px; }

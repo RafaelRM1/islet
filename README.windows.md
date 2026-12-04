@@ -90,21 +90,44 @@ Nesse caso, fale com o suporte.
 
 Se o Islet estiver fechado, os agentes funcionam como se ele não existisse.
 
+## Responder ao Claude Code
+
+Quando o Claude termina, clique na sessão na ilha, escreva e aperte Enter. Ele continua dali. Clique na
+mensagem dele para abrir o app do Claude ou o terminal em que ele está.
+
+- As perguntas de múltipla escolha do Claude aparecem na ilha, com as opções e um campo para resposta própria.
+- Seu texto chega ao Claude como um aviso do Islet. Por isso ele não aparece na conversa como uma mensagem
+  digitada por você.
+- No app do Claude, a ilha abre o app, mas não escolhe a sessão.
+- Planos ainda são aprovados no próprio Claude. O Codex e o OpenCode não aceitam texto pela ilha.
+
 ## Mensagens do WhatsApp e do Discord
 
 A ilha pode mostrar as mensagens novas dos aplicativos WhatsApp e Discord instalados no computador.
 Vem desligado. Para ligar, abra a ilha, clique em **Messages** e em **Turn on messages**.
 
-- A mensagem aparece na ilha por 8 segundos, com o nome e o começo do texto. Um clique abre o aplicativo,
-  mas não direto na conversa.
+- A mensagem aparece na ilha por 8 segundos, com o nome e o começo do texto.
+- O primeiro clique mostra a mensagem com um campo de resposta. Um clique na mensagem aberta abre o aplicativo.
+- **WhatsApp:** Enter envia a resposta, e o clique abre a conversa.
+- **Discord:** a notificação dele não aceita resposta. A ilha copia o que você escreveu e abre o Discord.
+  Vá até a conversa e cole com Ctrl+V.
 - Com a ilha aberta, as recentes ficam numa lista. Elas somem quando você as lê ou limpa no Windows.
 - Nada aparece em tela cheia, em apresentação ou no Não perturbe. Conversas silenciadas também não.
-- Não dá para responder nem atender chamadas pela ilha: o Windows não oferece isso a outros programas.
+- Cada notificação aceita uma resposta. Para escrever mais, abra o aplicativo. Não dá para atender chamadas.
 - O Islet lê só as notificações desses dois aplicativos, não grava nada e não as envia ao iPhone. Quem
   olhar sua tela consegue ler as mensagens.
 
+**Para ver as mensagens só na ilha**, abra **Configurações**, **Sistema**, **Notificações**, clique no aplicativo e
+desmarque só as faixas de notificação. Deixe ligadas as notificações e a central de notificações: é dali que a
+ilha lê. Em tela cheia, então, nenhum aviso aparece; a mensagem fica na lista da ilha.
+
 Se nada aparecer, confira em **Configurações** do Windows se as notificações do aplicativo estão
 ligadas e, em **Privacidade e segurança**, **Notificações**, se os aplicativos podem acessá-las.
+
+## Descer a ilha
+
+Se ela cobre as abas do navegador, abra `%LOCALAPPDATA%\Islet\config\config.json`, ponha `"top": 34` e
+abra o Islet de novo. O número é a distância do topo, em pixels.
 
 ## Atualizar
 
@@ -178,6 +201,7 @@ internet. Use uma pasta de caminho curto, como `C:\islet`: o Windows limita os c
 
 ## O que ainda não foi testado no Windows
 
+- O envio de uma resposta real pelo WhatsApp.
 - O Codex real. O plugin do OpenCode foi testado só com um OpenCode simulado.
 - O iPhone, pela rede local ou pelo WireGuard.
 - A desinstalação completa.

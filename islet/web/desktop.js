@@ -34,10 +34,13 @@ window.islet = {
       if (["finished", "error", "waiting"].includes(s.state) && before.has(s.id) && before.get(s.id) !== s.state) recent = { id: s.id, until: now() + 12 }
     const fresh = data.requests.filter((r) => !seen.has(r.id))
     seen = new Set(data.requests.map((r) => r.id))
-    if (fresh.length) {
-      view = "home"
+    if (fresh.length && drafting()) {
+      // Never pull the page from under someone who is typing; the reply view says a request is waiting.
+    } else if (fresh.length) {
+      if (view !== "home") show("home")
       setOpen(true)
     } else if (!data.requests.length && !hovering && view === "home") setOpen(false)
+    if (view === "talk") updateTalk()
     render()
   },
   status(data) {
@@ -80,14 +83,16 @@ function setOpen(value) {
   post("watch", { on: open })
   render()
 }
-const openChat = (app) => post("messages.open", { app })
 $("pill").addEventListener("click", () => {
   const shown = currentNews()
   // A message that appeared just as you clicked was not what you were aiming at.
-  if (!shown || now() - shown.from < 0.5) return setOpen(true)
-  news = null
-  openChat(shown.message.app)
-  render()
+  if (shown && now() - shown.from >= 0.5) {
+    news = null
+    return talk({ message: shown.message })
+  }
+  const s = headline()
+  if (!shown && s && !agents.requests.length && (s.canReply || s.message) && ["finished", "waiting", "error"].includes(s.state)) return talk({ session: s })
+  setOpen(true)
 })
 island.addEventListener("mouseenter", () => {
   hovering = true
@@ -105,7 +110,7 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && (view === "hom
 
 function show(next) {
   view = next
-  post("focus", { on: view === "city" })
+  post("focus", { on: view === "city" || view === "talk" })
   render()
   if (view === "phone") {
     renderPhone()
@@ -132,7 +137,9 @@ $("city-view").addEventListener("submit", async (e) => {
 })
 
 // ---------------------------------------------------------------- rendering
-const decide = async (id, decision) => ((await ask("decide", { id, decision })) ? null : "This request was already answered.")
+const decide = async (id, decision, answers) => ((await ask("decide", { id, decision, answers })) ? null : "This request was already answered.")
+// Text boxes inside a request take the keyboard only when you click them.
+$("asks").addEventListener("focusin", (e) => e.target.matches("input") && post("focus", { on: true }))
 
 function headline() {
   const live = agents.sessions.filter((s) => !s.ended)
@@ -155,7 +162,7 @@ function renderPill() {
       $("pill-left").replaceChildren(el("span", { class: m.app }, icon(m.app, 17)))
       $("pill-text").replaceChildren(m.who, el("span", { class: "sub", text: `  ${m.text}` }))
       $("pill-right").textContent = ""
-      pill.setAttribute("aria-label", `${CHATS[m.app]}, ${m.who}: ${m.text}. Open ${CHATS[m.app]}`)
+      pill.setAttribute("aria-label", `${CHATS[m.app]}, ${m.who}: ${m.text}. Read it and reply`)
     }
     return 400
   }
@@ -195,14 +202,15 @@ function render() {
     $("home").hidden = view !== "home"
     $("phone-view").hidden = view !== "phone"
     $("chats-view").hidden = view !== "chats"
+    $("talk-view").hidden = view !== "talk"
     $("city-view").hidden = view !== "city"
     $("back").hidden = view === "home"
     $("phone").hidden = $("quit").hidden = view !== "home"
     $("chats").hidden = view !== "home" || !messages
     if (view === "home") {
       keyed($("asks"), agents.requests, (r) => askCard(r, decide))
-      keyed($("sessions"), agents.sessions, sessionRow)
-      keyed($("messages"), messages?.items ?? [], messageRow(openChat))
+      keyed($("sessions"), agents.sessions, (s, previous) => sessionRow(s, previous, (session) => talk({ session })))
+      keyed($("messages"), messages?.items ?? [], messageRow((message) => talk({ message })))
       $("empty").hidden = agents.sessions.length > 0
       renderMeters($("meters"), status.system)
       renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`)
@@ -232,12 +240,118 @@ new ResizeObserver(() => {
   }
 }).observe(island)
 
+// ---------------------------------------------------------------- one message or session, and your reply
+let talking = null // {key, message | session id, parts}
+const drafts = new Map()
+const drafting = () => view === "talk" && Boolean(talking?.box?.value.trim())
+
+function talk({ message, session }) {
+  const key = message ? `m:${message.id}` : `s:${session.id}`
+  const windows = !window.webkit
+  const name = message ? CHATS[message.app] : AGENTS[session.agent]
+  const status = el("p", { class: "warn", role: "status" })
+  const hint = el("p", { class: "hint" })
+  const waiting = el("button", { class: "soft", type: "button", text: "An agent needs your permission. Show it", hidden: true, onclick: () => show("home") })
+  const box = el("textarea", { "aria-label": `Reply to ${message ? message.who : name}`, placeholder: "Write a reply", maxlength: message ? "4000" : "20000" })
+  box.value = drafts.get(key) ?? ""
+  const send = el("button", { class: "solid", text: "Send" })
+  const field = el("div", { class: "field" }, box, send)
+  // Reading it here is the first click; clicking the message itself opens the app.
+  const openApp = async () => {
+    if (String(getSelection())) return // selecting text is not asking for the app
+    if (message) post("messages.open", { id: message.id })
+    else {
+      const problem = await ask("session.open", { id: session.id })
+      if (problem) return (status.textContent = problem)
+    }
+    setOpen(false)
+  }
+  const bubble = el(windows ? "button" : "div", { class: "bubble", type: windows && "button", title: windows && `Open ${name}`, onclick: windows && openApp })
+  const asked = el("p", { class: "hint", hidden: true })
+  talking = { key, message, session: session?.id, name, windows, status, hint, waiting, box, send, field, bubble, asked, busy: false }
+  const agent = message ? message.app : session.agent
+  $("talk-view").replaceChildren(
+    el("div", { class: "talk-top" }, el("span", { class: agent }, icon(agent, 18)), el("div", {}, el("h2", { text: message ? message.who : session.project }), el("div", { class: "from", text: message ? name : `${name}, ${session.cwd}` })),
+      windows && el("button", { class: "soft", type: "button", text: `Open ${name}`, onclick: openApp })),
+    asked, bubble, field, hint, status, waiting)
+  box.addEventListener("input", () => {
+    drafts.set(key, box.value)
+    updateTalk()
+  })
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return
+    e.preventDefault()
+    if (!send.disabled) $("talk-view").requestSubmit()
+  })
+  show("talk")
+  setOpen(true)
+  updateTalk()
+  setTimeout(() => talking?.box === box && !field.hidden && box.focus(), 80)
+}
+
+function updateTalk() {
+  const t = talking
+  t.waiting.hidden = !agents.requests.length
+  let can = t.message?.canReply
+  if (t.message) {
+    if (t.bubble.textContent !== t.message.text) t.bubble.textContent = t.message.text || "(no text)"
+    t.send.textContent = can ? "Send" : `Copy and open ${t.name}`
+    t.hint.textContent = can
+      ? `Enter sends it through ${t.name}. Shift+Enter starts a new line.`
+      : `${t.name} does not let other programs reply. Islet copies your text and opens ${t.name}; go to the conversation and paste it with Ctrl+V.`
+    can = true
+  } else {
+    const s = agents.sessions.find((x) => x.id === t.session)
+    const text = s?.message || (s ? s.activity || "No message yet." : "This session was closed.")
+    if (t.bubble.textContent !== text) t.bubble.textContent = text
+    t.asked.hidden = !s?.prompt
+    t.asked.textContent = s?.prompt ? `You asked: ${s.prompt}` : ""
+    can = Boolean(s?.canReply)
+    t.hint.textContent = can
+      ? "Enter sends it to this session. Shift+Enter starts a new line."
+      : !s || s.ended ? ""
+      : s.agent !== "claude" ? `Islet cannot write to ${t.name}. Reply in its own window.`
+      : s.state === "working" ? "Claude is working. You can reply here when it finishes."
+      : "This session is not listening to Islet yet. It will after its next reply, or restart it."
+  }
+  t.field.hidden = !can && !t.box.value
+  t.send.disabled = t.busy || !can || !t.box.value.trim()
+}
+
+$("talk-view").addEventListener("submit", async (e) => {
+  e.preventDefault()
+  const t = talking
+  const text = t.box.value.trim()
+  if (!text || t.busy) return
+  if (t.message && !t.message.canReply) {
+    post("copy", { text })
+    post("messages.open", { id: t.message.id })
+    drafts.delete(t.key)
+    return setOpen(false)
+  }
+  t.busy = true
+  t.status.textContent = ""
+  updateTalk()
+  const problem = await (t.message ? ask("messages.reply", { id: t.message.id, text }) : ask("session.reply", { id: t.session, text }))
+  t.busy = false
+  if (problem) t.status.textContent = problem
+  else {
+    drafts.delete(t.key)
+    t.box.value = ""
+    if (talking === t && view === "talk") setOpen(false)
+  }
+  if (talking === t && view === "talk") updateTalk()
+})
+
+// Going to another window puts the island away, unless something is half written.
+window.addEventListener("blur", () => setTimeout(() => view === "talk" && !document.hasFocus() && !hovering && !drafting() && !talking.busy && setOpen(false), 150))
+
 // ---------------------------------------------------------------- WhatsApp and Discord settings
 function renderChats() {
   const on = messages.on
   $("chats-view").replaceChildren(
     el("h2", { text: "WhatsApp and Discord messages" }),
-    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp and Discord apps on this computer, read from their Windows notifications. Click one to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
+    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp and Discord apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
     el("p", { class: "hint", text: "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
     ...(on && !messages.allowed
       ? [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),

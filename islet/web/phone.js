@@ -10,9 +10,9 @@ async function post(path, body) {
   return { ok: r.ok, status: r.status, error: data.error }
 }
 
-async function decide(id, decision) {
+async function decide(id, decision, answers) {
   try {
-    const r = await post("/api/decide", { id, decision })
+    const r = await post("/api/decide", { id, decision, answers })
     if (r.ok) return null
     if (r.status === 401) start()
     return r.error || "That did not work. Try again."

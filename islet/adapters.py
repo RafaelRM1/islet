@@ -10,6 +10,7 @@ import time
 from .describe import activity, describe, visible
 
 # These ask the user for content, not for a yes/no. A bare "allow" cannot answer them.
+# Claude Code's questions can be answered here with their options; plans cannot.
 ASKS_USER = {"AskUserQuestion", "ExitPlanMode"}
 BACKGROUND_AGENTS = {"subagent", "workflow", "teammate"}
 
@@ -25,9 +26,9 @@ def asks_question(message):
 class Ask:
     """Returned by an adapter when the agent is blocked on a permission decision."""
 
-    def __init__(self, session, tool, data, encode, rid=None):
+    def __init__(self, session, tool, data, encode, rid=None, card=None):
         self.session, self.tool, self.encode, self.rid = session, tool, encode, rid
-        self.card = describe(tool, data)
+        self.card = card or describe(tool, data)
 
 
 def hook_decision(decision):
@@ -39,6 +40,45 @@ def hook_decision(decision):
     else:
         return b""
     return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": body}}).encode()
+
+
+def question_card(data):
+    """Card for Claude Code's AskUserQuestion, or None if its input is not what we know."""
+    try:
+        questions = [{"question": visible(q["question"])[0], "multi": bool(q.get("multiSelect")),
+                      "options": [{"label": visible(o["label"])[0], "description": visible(o.get("description") or "")[0]} for o in q["options"]]}
+                     for q in data["questions"]]
+        if not questions or len({q["question"] for q in data["questions"]}) != len(questions):
+            return None
+    except (TypeError, KeyError, AttributeError):
+        return None
+    return {"title": "Has a question for you", "note": None, "sections": [], "hidden": 0, "tooLarge": False, "partial": False, "questions": questions}
+
+
+def question_decision(data):
+    """Encoder for an answered question: https://code.claude.com/docs/en/hooks (AskUserQuestion)."""
+    def encode(decision, answers=None):
+        if decision != "answer":
+            return b""
+        chosen = {}
+        for q, a in zip(data["questions"], answers):
+            labels = [q["options"][i]["label"] for i in sorted(a["picked"])]
+            chosen[q["question"]] = ", ".join(labels + ([a["text"].strip()] if a.get("text", "").strip() else []))
+        body = {"behavior": "allow", "updatedInput": {**data, "answers": chosen}}
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": body}}).encode()
+    return encode
+
+
+def next_message(store, agent, p, proc):
+    """The session whose agent went idle and can take the user's next message."""
+    if agent != "claude" or p.get("hook_event_name") != "Stop" or not isinstance(p.get("session_id"), str):
+        return None
+    return store.session(agent, p["session_id"], p.get("cwd"), proc)
+
+
+def message_text(text):
+    """How a message typed in Islet reaches Claude Code, which shows it to Claude as a hook's note."""
+    return f"The user answered you from Islet, the app they use to follow this session. Treat this as their next message:\n\n{text}".encode()
 
 
 def finish(store, s, message):
@@ -70,7 +110,8 @@ def hook_event(store, agent, p, proc):
     elif event == "PermissionRequest":
         if tool in ASKS_USER:
             waiting_for_answer(store, s, tool, data)
-            return None
+            card = question_card(data) if agent == "claude" and tool == "AskUserQuestion" else None
+            return Ask(s, tool, data, question_decision(data), card=card) if card else None
         return Ask(s, tool, data, hook_decision)
     elif event == "PreToolUse":
         if tool in ASKS_USER:

@@ -41,13 +41,14 @@ if paths.WINDOWS:
     PACKAGES = {"clr": "pythonnet", "webview": "pywebview", "psutil": "psutil", "qrcode": "qrcode", "cryptography": "cryptography", "winrt": "winrt-runtime"}
 
 
-def hook_command(agent):
+def hook_command(agent, *more):
     if paths.WINDOWS:
         if agent == "claude":  # started directly, whatever shell it would use
-            return {"command": str(HOOK), "args": [agent]}
+            return {"command": str(HOOK), "args": [agent, *more]}
         command = f"{windows.command_path(HOOK)} {agent}"
         return {"command": command, "commandWindows": command}
-    return {"command": f"'{HOOK}' {agent}" if " " in str(HOOK) else f"{HOOK} {agent}"}
+    words = " ".join((agent, *more))
+    return {"command": f"'{HOOK}' {words}" if " " in str(HOOK) else f"{HOOK} {words}"}
 
 
 def ours(handler):
@@ -82,6 +83,9 @@ def with_hooks(config, agent):
     for event in EVENTS[agent]:
         timeout = WAIT if event == "PermissionRequest" else 3
         hooks.setdefault(event, []).append({"hooks": [{"type": "command", **hook_command(agent), "timeout": timeout}]})
+    if agent == "claude":
+        # Waits in the background for a message typed in Islet, which wakes the idle session.
+        hooks["Stop"].append({"hooks": [{"type": "command", **hook_command(agent, "reply"), "asyncRewake": True, "timeout": WAIT}]})
     return config
 
 

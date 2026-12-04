@@ -1,20 +1,25 @@
 """WhatsApp and Discord messages, read from the notifications Windows already shows.
 
 Off until the user turns it on. Nothing is stored, sent to the phone or fetched from either
-service, and only these two apps' notifications are kept. Windows offers no way to answer a
-message from here, so a click opens the app.
+service, and only these two apps' notifications are kept. A reply goes out through the
+notification's own reply box, so only where the app offers one: WhatsApp does, Discord does not.
 """
 import ctypes
 import os
 import threading
+import time
 import unicodedata
 
 from winrt.windows.ui.notifications import KnownNotificationBindings, NotificationKinds, ToastNotificationManager, ToastNotificationMode
 from winrt.windows.ui.notifications.management import UserNotificationListener, UserNotificationListenerAccessStatus as Access
 
+from . import toast_windows as toast
+
 # Start of the app's Windows id -> our name for it
 APPS = {"5319275a.whatsappdesktop_": "whatsapp", "com.squirrel.discord.": "discord"}
 KEEP = 20
+REMEMBER = 3600  # seconds a message can still be answered after its notification is gone
+MAX_REPLY = 4000
 ACCEPTS_NOTIFICATIONS = 5
 
 
@@ -46,7 +51,7 @@ class Messages:
         self.config = config
         self.listeners = []
         self.state = {"on": False, "allowed": True, "ready": False, "quiet": False, "items": []}
-        self.app_ids = {}
+        self.targets = {}  # message id -> (notification id, toast.Target, last seen)
         self.kick = threading.Event()
 
     def start(self):
@@ -75,13 +80,17 @@ class Messages:
             return {**self.state, "on": True}
         if found is None:
             return {"on": True, "allowed": False, "ready": False, "quiet": False, "items": []}
-        items = []
+        items, now = [], time.time()
         for key, app_id, texts, at in found:
             app = which(app_id)
             texts = [t for t in texts if t and t.strip()]
             if app and texts:
-                self.app_ids[app] = app_id
-                items.append({"id": f"{key}-{at:.0f}", "app": app, "who": clean(texts[0], 80), "text": clean(" ".join(texts[1:]), 300), "at": at})
+                mid = f"{key}-{at:.0f}"
+                target = self.targets[mid][1] if mid in self.targets else self._target(key, app_id)
+                self.targets[mid] = (key, target, now)
+                items.append({"id": mid, "app": app, "who": clean(texts[0], 80), "text": clean(" ".join(texts[1:]), 2000), "at": at,
+                              "canReply": bool(target.reply)})
+        self.targets = {m: t for m, t in self.targets.items() if now - t[2] < REMEMBER}
         items.sort(key=lambda m: -m["at"])
         return {"on": True, "allowed": True, "ready": True, "quiet": quiet(), "items": items[:KEEP]}
 
@@ -104,9 +113,31 @@ class Messages:
                 continue
         return out
 
-    def open(self, app):
-        if app in self.app_ids:
-            os.startfile(rf"shell:AppsFolder\{self.app_ids[app]}")
+    _target = staticmethod(toast.find)
+
+    def open(self, mid):
+        if mid in self.targets:
+            toast.open_app(self.targets[mid][1])
+
+    def reply(self, mid, text):
+        """Hand the user's text to the app. Returns what went wrong, or None."""
+        text = text.strip()
+        key, target, _ = self.targets.get(mid, (None, None, None))
+        if not target or not target.reply:
+            return "This message cannot be answered from here. Open the app instead."
+        if not 0 < len(text) <= MAX_REPLY:
+            return f"Write between 1 and {MAX_REPLY} characters."
+        try:
+            toast.send_reply(target, text)
+        except OSError:
+            return "The app did not take the reply. Open it and check before sending again."
+        self.targets[mid] = (key, toast.Target(target.app_id, target.launch), time.time())  # one reply per notification
+        try:
+            UserNotificationListener.current.remove_notification(key)
+        except OSError:
+            pass
+        self.kick.set()
+        return None
 
     @staticmethod
     def open_settings():

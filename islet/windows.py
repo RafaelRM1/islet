@@ -1,5 +1,6 @@
-"""Small things Windows does its own way: starting at login, PATH, and closing the running island."""
+"""Small things Windows does its own way: starting at login, PATH, and finding windows."""
 import ctypes
+import os
 import time
 import winreg
 from ctypes import wintypes as w
@@ -12,6 +13,12 @@ _k = ctypes.WinDLL("kernel32", use_last_error=True)
 _u.FindWindowW.argtypes, _u.FindWindowW.restype = [w.LPCWSTR, w.LPCWSTR], w.HWND
 _u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
 _u.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPCWSTR, w.UINT, w.UINT, w.LPVOID]
+_u.GetWindowThreadProcessId.argtypes = [w.HWND, ctypes.POINTER(w.DWORD)]
+_u.IsWindowVisible.argtypes = _u.IsIconic.argtypes = _u.SetForegroundWindow.argtypes = _u.GetWindowTextLengthW.argtypes = [w.HWND]
+_u.ShowWindow.argtypes = [w.HWND, ctypes.c_int]
+_k.OpenProcess.argtypes, _k.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
+_k.CloseHandle.argtypes = [w.HANDLE]
+_k.GetApplicationUserModelId.argtypes = [w.HANDLE, ctypes.POINTER(w.UINT), w.LPWSTR]
 _k.GetShortPathNameW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
 
 
@@ -71,3 +78,52 @@ def user_path(folder, present):
             return
         winreg.SetValueEx(key, "Path", 0, kind, after)
     _u.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 0x2, 2000, None)  # so new terminals see it
+
+
+def _store_app(pid):
+    """App id of a process that came from a package, such as the Claude app, or None."""
+    process = _k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process:
+        return None
+    try:
+        size, buf = w.UINT(256), ctypes.create_unicode_buffer(256)
+        return buf.value if _k.GetApplicationUserModelId(process, ctypes.byref(size), buf) == 0 else None
+    finally:
+        _k.CloseHandle(process)
+
+
+def windows_by_process():
+    found = {}
+
+    def each(hwnd, _):
+        if _u.IsWindowVisible(hwnd) and _u.GetWindowTextLengthW(hwnd):
+            pid = w.DWORD()
+            _u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            found.setdefault(pid.value, hwnd)
+        return True
+    _u.EnumWindows(ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)(each), 0)
+    return found
+
+
+def show_process(pid):
+    """Bring forward the window an agent lives in: its app, terminal or editor. False if there is none."""
+    import psutil
+    windows = windows_by_process()
+    try:
+        p = psutil.Process(pid)
+        for _ in range(10):
+            if p is None or p.name().lower() == "explorer.exe":
+                return False
+            app = _store_app(p.pid) if p.name().lower() == "claude.exe" else None
+            if app:
+                os.startfile(rf"shell:AppsFolder\{app}")  # also works while it is hidden in the tray
+                return True
+            if hwnd := windows.get(p.pid):
+                if _u.IsIconic(hwnd):
+                    _u.ShowWindow(hwnd, 9)  # SW_RESTORE
+                _u.SetForegroundWindow(hwnd)
+                return True
+            p = p.parent()
+    except psutil.Error:
+        pass
+    return False

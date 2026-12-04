@@ -89,12 +89,28 @@ class Hub:
                 self.store.update(s, "idle", activity="Interrupted")
 
     # -- actions ------------------------------------------------------------
-    def decide(self, rid, decision, source):
+    def decide(self, rid, decision, source, answers=None):
         request = self.store.requests.get(rid)
-        ok = self.store.decide(rid, decision)
+        ok = self.store.decide(rid, decision, answers)
         if ok:
             self._log(request, decision, source)
         return ok
+
+    def reply(self, key, text):
+        """Send the user's message to an idle agent. Returns what went wrong, or None."""
+        text = text.strip()
+        if not 0 < len(text) <= 20_000:
+            return "Write a message of up to 20,000 characters."
+        return None if self.store.send_reply(key, text) else "This session is no longer waiting. Open it to see what it is doing."
+
+    def open_session(self, key):
+        """Bring the agent's own window forward. Returns what went wrong, or None."""
+        s = self.store.sessions.get(key)
+        if s and s.proc and paths.WINDOWS:
+            from . import windows
+            if windows.show_process(s.proc[0]):
+                return None
+        return "Islet could not find this session's window."
 
     @staticmethod
     def _log(r, decision, source):
