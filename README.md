@@ -6,6 +6,8 @@ iPhone, and has a system monitor, clock, weather and now playing.
 
 Everything runs on your computer. There is no account and no server of ours.
 
+**Windows 11: [guia de instalação em português](README.windows.md)**, also for installing on other computers.
+
 ## Install
 
 **Linux Mint**
