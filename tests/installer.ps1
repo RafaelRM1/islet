@@ -53,4 +53,6 @@ Test-That "PATH is as before" ((Get-UserPath) -eq $path)
 Test-That "no longer starts at login" (-not (Get-Startup))
 Test-That "menu entry is gone" (Wait-Until { -not (Test-Path $menu) } 10)
 Test-That "Islet's own data is gone" (-not (Test-Path "$env:LOCALAPPDATA\Islet"))
+Get-ChildItem "$env:LOCALAPPDATA\Islet" -Recurse -Force -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object { "     left: $($_.FullName) $($_.CreationTime.ToString('HH:mm:ss'))" }
+Get-Process msedgewebview2, islet* -ErrorAction SilentlyContinue | ForEach-Object { "     running: $($_.ProcessName) $($_.StartTime.ToString('HH:mm:ss'))" }
 exit $script:failed

@@ -23,14 +23,22 @@ _k.GetShortPathNameW.argtypes = [w.LPCWSTR, w.LPWSTR, w.DWORD]
 
 
 def quit_running(wait=8):
-    """Close the running island. True when none is left."""
-    end = time.time() + wait
+    """Close the running island. True when none is left, nor the web view processes it started."""
+    import psutil
+    end, processes = time.time() + wait, set()
     while hwnd := _u.FindWindowW(WINDOW_CLASS, None):
+        pid = w.DWORD()
+        _u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        try:
+            island = psutil.Process(pid.value)
+            processes |= {island, *island.children(recursive=True)}
+        except psutil.Error:
+            pass
         _u.PostMessageW(hwnd, 0x10, 0, 0)  # WM_CLOSE
         if time.time() > end:
             return False
         time.sleep(0.2)
-    return True
+    return not psutil.wait_procs(processes, timeout=wait)[1]
 
 
 def command_path(path):
