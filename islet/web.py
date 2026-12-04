@@ -22,6 +22,7 @@ STATIC = {
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
        "manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 MAX_CONNECTIONS = 32
+MAX_BODY = 16384
 
 
 class Server(ThreadingHTTPServer):
@@ -164,18 +165,21 @@ class Handler(BaseHTTPRequestHandler):
         return self.reply(404 if device else 401, {"error": "not found" if device else "not paired"})
 
     def do_POST(self):
-        # Any refusal before the body is read must also end the connection.
+        # One request per connection. The body is read before anything is refused: closing with
+        # some of it unread makes Windows drop the connection, and the refusal with it.
         self.close_connection = True
+        try:
+            size = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            size = 0
+        raw = self.rfile.read(size) if 0 < size <= MAX_BODY else b""
         scheme = "https" if self.app.secure else "http"
         if not self.host_ok() or self.headers.get("Origin") not in {f"{scheme}://{h}" for h in self.app.hosts}:
             return self.reply(403, {"error": "wrong origin"})
         if self.headers.get_content_type() != "application/json":
             return self.reply(415, {"error": "expected JSON"})
         try:
-            size = int(self.headers.get("Content-Length", ""))
-            if not 0 < size <= 16384:
-                raise ValueError
-            body = json.loads(self.rfile.read(size))
+            body = json.loads(raw)
             if not isinstance(body, dict):
                 raise ValueError
         except ValueError:
