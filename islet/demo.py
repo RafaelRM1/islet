@@ -1,15 +1,13 @@
 """Sample sessions, sent the same way the real hooks send theirs."""
 import json
-import socket
 import threading
 
-from . import paths
+from . import link
 
 
 def send(agent, payload, wait=False):
     body = json.dumps(payload).encode()
-    with socket.socket(socket.AF_UNIX) as s:
-        s.connect(str(paths.socket_path()))
+    with link.connect() as s:
         s.sendall(json.dumps({"agent": agent, "wait": wait, "size": len(body)}).encode() + b"\n" + body)
         out = b""
         while chunk := s.recv(65536):

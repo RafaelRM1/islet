@@ -15,7 +15,7 @@
   --claude: #e08a68;
   --codex: #d9dde3;
   --opencode: #b7a7f5;
-  --mono: "Ubuntu Sans Mono", "Ubuntu Mono", ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --mono: "Ubuntu Sans Mono", "Ubuntu Mono", ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", "Cascadia Mono", Consolas, monospace;
 }
 * { box-sizing: border-box; margin: 0; }
 button, input { font: inherit; color: inherit; }
@@ -72,6 +72,7 @@ svg { display: block; flex: none; }
 
 /* System meters */
 .meters { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.windows .meters { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .meter .label { color: var(--dim); font-size: .8em; }
 .meter .value { font-weight: 600; font-size: 1.05em; white-space: nowrap; }
 .meter .bar { height: 3px; border-radius: 2px; background: var(--raise-2); margin: 5px 0 4px; overflow: hidden; }

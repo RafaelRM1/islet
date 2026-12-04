@@ -1,9 +1,11 @@
 """CPU, memory, SSD, battery and thermal readings from the kernel via psutil."""
 import glob
+import os
 import time
 
 import psutil
 
+ROOT = os.environ.get("SystemDrive", "C:") + "\\" if os.name == "nt" else "/"
 CPU_SENSORS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz")
 
 
@@ -14,7 +16,7 @@ class System:
         self.throttled_at = 0
 
     def read(self):
-        mem, disk = psutil.virtual_memory(), psutil.disk_usage("/")
+        mem, disk = psutil.virtual_memory(), psutil.disk_usage(ROOT)
         return {
             "cpu": {"percent": round(psutil.cpu_percent(None)), "cores": psutil.cpu_count()},
             "memory": {"percent": round(mem.percent), "used": mem.total - mem.available, "total": mem.total},
@@ -45,6 +47,8 @@ class System:
     def _thermal(self):
         """Linux has no single 'thermal state', so derive one from the CPU package
         temperature, its critical limit, and whether the kernel is throttling."""
+        if not hasattr(psutil, "sensors_temperatures"):
+            return None  # Windows shows temperatures to administrators only
         sensors = psutil.sensors_temperatures()
         for name in CPU_SENSORS:
             if sensors.get(name):

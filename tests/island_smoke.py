@@ -3,20 +3,25 @@
 Run: python3 tests/island_smoke.py [folder for screenshots]
 """
 import json
-import os
 import shutil
+import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-TMP = Path(tempfile.mkdtemp(prefix="islet-ui-", dir=f"/run/user/{os.getuid()}"))
-os.environ.update(ISLET_SOCKET=str(TMP / "s"), XDG_CONFIG_HOME=str(TMP / "cfg"), XDG_STATE_HOME=str(TMP / "state"), XDG_DATA_HOME=str(TMP / "data"))
-from islet import demo, island  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sandbox  # noqa: E402
+
+TMP = sandbox.create("islet-ui-")
+from islet import demo  # noqa: E402
+
+if sandbox.WINDOWS:
+    from islet import island_windows as island
+else:
+    from islet import island
+    from gi.repository import Gdk, GLib, Gtk
 from islet.hub import Hub  # noqa: E402
-from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 shots = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 hub = Hub()
@@ -31,6 +36,10 @@ failures = []
 def js(code):
     """Evaluate in the page from the test thread and return the JSON result."""
     done, out = threading.Event(), []
+    if sandbox.WINDOWS:
+        win._later(win._evaluate, f"(() => {{ {code} }})() ?? null", lambda value: (out.append(value), done.set()))
+        done.wait(5)
+        return out[0] if out else "timeout"
 
     def finish(view, result):
         try:
@@ -51,6 +60,14 @@ def check(name, ok, detail=""):
 
 def shot(name):
     if not shots:
+        return
+    if sandbox.WINDOWS:
+        from ctypes import byref, windll, wintypes
+        r = wintypes.RECT()
+        windll.user32.GetWindowRect(wintypes.HWND(win.hwnd), byref(r))
+        code = (f"$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.Drawing; $b = New-Object Drawing.Bitmap {r.right - r.left}, {r.bottom - r.top}; "
+                f"$g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen({r.left}, {r.top}, 0, 0, $b.Size); $b.Save('{(shots / name).resolve()}.png')")
+        subprocess.run(["powershell", "-NoProfile", "-Command", code], check=True)
         return
     done = threading.Event()
 
@@ -92,6 +109,8 @@ def script():
     js("document.querySelector('.ask .allow').click()")
     time.sleep(1)
     check("early click did nothing", t.is_alive())
+    if sandbox.WINDOWS:
+        check("opening does not take the keyboard", island._u.GetForegroundWindow() != win.hwnd)
     check("agent text is not markup", js("return document.querySelectorAll('.ask pre *').length") == 0)
     check("clicks outside the island pass through", shapes[-1][2] == 600 and shapes[-1][3] < island.HEIGHT, shapes[-1])
     shot("ask")
@@ -116,7 +135,8 @@ def script():
     time.sleep(1)
     check("phone settings list networks", "Turn on" in js("return document.getElementById('phone-view').textContent") or "No private network" in js("return document.getElementById('phone-view').textContent"))
     shot("phone-off")
-    if js("const b = document.querySelector('#phone-view .soft'); b?.click(); return !!b"):
+    # Not on Windows: its firewall would ask about Python.
+    if not sandbox.WINDOWS and js("const b = document.querySelector('#phone-view .soft'); b?.click(); return !!b"):
         time.sleep(2.5)
         js("[...document.querySelectorAll('#phone-view button')].find(b => b.textContent === 'Pair a phone')?.click()")
         time.sleep(1)
@@ -138,11 +158,11 @@ def runner():
         script()
     except Exception as e:  # report, then close the window either way
         check("no exception", False, repr(e))
-    GLib.idle_add(Gtk.main_quit)
+    win._later(win._quit)
 
 
 threading.Thread(target=runner, daemon=True).start()
-Gtk.main()
+win.loop() if sandbox.WINDOWS else Gtk.main()
 hub.stop()
 shutil.rmtree(TMP, ignore_errors=True)
 sys.exit(bool(failures))

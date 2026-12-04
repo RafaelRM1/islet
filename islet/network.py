@@ -2,27 +2,25 @@
 import ipaddress
 import re
 import socket
-import subprocess
 
 import psutil
 
+from . import paths
+
 PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")]
 # Your own tunnels only. A commercial VPN (wg-mullvad, nordlynx...) is not a private network.
-TUNNEL = re.compile(r"(islet|wg\d+|tailscale\d+)$")
-IGNORED = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vbox", "lxc", "podman")
+if paths.WINDOWS:
+    from .network_windows import FIREWALL_HINT, firewall_command, local_name, network_id
+    TUNNEL = re.compile(r"(islet|wg\d+|tailscale)$", re.IGNORECASE)
+    IGNORED = ("Loopback", "vEthernet", "VirtualBox", "VMware")
+else:
+    from .network_linux import FIREWALL_HINT, firewall_command, local_name, network_id
+    TUNNEL = re.compile(r"(islet|wg\d+|tailscale\d+)$")
+    IGNORED = ("lo", "docker", "br-", "veth", "virbr", "vmnet", "vbox", "lxc", "podman")
 
 
 def is_private(ip):
     return any(ipaddress.ip_address(ip) in n for n in PRIVATE)
-
-
-def network_id(iface):
-    """NetworkManager's id for the network in use, so "home Wi-Fi" never means "any Wi-Fi"."""
-    try:
-        r = subprocess.run(["nmcli", "-g", "GENERAL.CON-UUID", "device", "show", iface], capture_output=True, text=True, timeout=4)
-        return r.stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        return None
 
 
 def candidates():
@@ -50,25 +48,3 @@ def desired(phone, found=None):
     if match["mode"] == "lan" and network_id(match["iface"]) != phone["network"]:
         return None, "Paused: this is a different network from the one you allowed"
     return match, None
-
-
-def local_name():
-    """This computer's .local name when Avahi is announcing it. It survives IP changes."""
-    try:
-        up = subprocess.run(["systemctl", "is-active", "--quiet", "avahi-daemon"], timeout=4).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        up = False
-    return f"{socket.gethostname().split('.')[0].lower()}.local" if up else None
-
-
-def firewall_command(c, port):
-    """The ufw rule the phone needs, if ufw is on. Reading its rules needs root, so this may already be set."""
-    try:
-        with open("/etc/ufw/ufw.conf") as f:
-            if not any(line.strip().lower() == "enabled=yes" for line in f):
-                return None
-    except OSError:
-        return None
-    if c["mode"] == "tunnel":
-        return f"sudo ufw allow in on {c['iface']} to any port {port} proto tcp"
-    return f"sudo ufw allow from {c['subnet']} to any port {port} proto tcp"

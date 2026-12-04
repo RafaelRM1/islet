@@ -1,0 +1,260 @@
+"""The always-on-top island on Windows: a bare transparent window around one WebView2.
+
+The page is answered from memory for an address that does not exist (`.invalid` never
+resolves), so here too the desktop side opens no network port.
+"""
+import collections
+import ctypes
+import importlib.util
+import json
+import platform
+import sys
+import threading
+from ctypes import wintypes as w
+from pathlib import Path
+
+from . import paths
+from .bridge import HEIGHT, WIDTH, Bridge
+from .windows import WINDOW_CLASS
+
+ORIGIN = "https://islet.invalid/"
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
+# The page is local, so the engine has no reason to talk to anyone.
+BROWSER_ARGUMENTS = "--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"
+
+WM_CLOSE, WM_ERASEBKGND, WM_MOUSEACTIVATE, WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_ENDSESSION, WM_DPICHANGED, WM_CALL = \
+    0x10, 0x14, 0x21, 0x1A, 0x7E, 0x16, 0x2E0, 0x8001
+WS_POPUP = 0x80000000
+# Topmost, out of the taskbar, never activated, and drawn only by the web view (so it can be see-through).
+EX_TOPMOST, EX_TOOLWINDOW, EX_NOACTIVATE, EX_NOREDIRECTIONBITMAP = 0x8, 0x80, 0x08000000, 0x00200000
+GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE = -20, -1, 3
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x1, 0x2, 0x10, 0x40
+
+ctypes.windll.ole32.CoInitializeEx(None, 2)  # WebView2 needs a single-threaded apartment, set before .NET starts
+from clr_loader import get_netfx  # noqa: E402
+from pythonnet import set_runtime  # noqa: E402
+
+set_runtime(get_netfx())  # .NET Framework 4.8 is part of Windows 11
+import clr  # noqa: E402
+
+
+def _webview2():
+    """Folder with Microsoft's WebView2 libraries, which the pywebview package carries."""
+    if getattr(sys, "frozen", False):
+        return Path(sys._MEIPASS) / "webview2"
+    return Path(next(iter(importlib.util.find_spec("webview").submodule_search_locations))) / "lib"
+
+
+clr.AddReference("System.Drawing")
+clr.AddReference("System.Windows.Forms")
+clr.AddReference(str(_webview2() / "Microsoft.Web.WebView2.Core.dll"))
+from Microsoft.Web.WebView2.Core import (  # noqa: E402
+    CoreWebView2Environment, CoreWebView2EnvironmentOptions, CoreWebView2MoveFocusReason, CoreWebView2ProcessFailedKind, CoreWebView2WebResourceContext)
+from System import Action, Array, Byte, IntPtr  # noqa: E402
+from System.Drawing import Color, Rectangle  # noqa: E402
+from System.IO import MemoryStream  # noqa: E402
+from System.Threading import SynchronizationContext  # noqa: E402
+from System.Windows.Forms import WindowsFormsSynchronizationContext  # noqa: E402
+
+_u = ctypes.WinDLL("user32", use_last_error=True)
+_g = ctypes.WinDLL("gdi32")
+_k = ctypes.WinDLL("kernel32", use_last_error=True)
+_PROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, w.HWND, w.UINT, w.WPARAM, w.LPARAM)
+_u.DefWindowProcW.argtypes, _u.DefWindowProcW.restype = [w.HWND, w.UINT, w.WPARAM, w.LPARAM], ctypes.c_ssize_t
+_u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD, *[ctypes.c_int] * 4, w.HWND, w.HMENU, w.HINSTANCE, w.LPVOID]
+_u.CreateWindowExW.restype = _u.GetForegroundWindow.restype = w.HWND
+_u.SetWindowPos.argtypes = [w.HWND, w.HWND, *[ctypes.c_int] * 4, w.UINT]
+_u.SetWindowRgn.argtypes = [w.HWND, w.HRGN, w.BOOL]
+_u.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
+_u.SetForegroundWindow.argtypes = _u.IsWindow.argtypes = _u.DestroyWindow.argtypes = _u.GetDpiForWindow.argtypes = [w.HWND]
+_u.GetWindowLongPtrW.argtypes, _u.GetWindowLongPtrW.restype = [w.HWND, ctypes.c_int], ctypes.c_ssize_t
+_u.SetWindowLongPtrW.argtypes = [w.HWND, ctypes.c_int, ctypes.c_ssize_t]
+_g.CreateRectRgn.restype = w.HRGN
+_k.GetModuleHandleW.argtypes, _k.GetModuleHandleW.restype = [w.LPCWSTR], w.HMODULE
+
+
+class _WindowClass(ctypes.Structure):
+    _fields_ = [("style", w.UINT), ("proc", _PROC), ("class_extra", ctypes.c_int), ("window_extra", ctypes.c_int), ("instance", w.HINSTANCE),
+                ("icon", w.HICON), ("cursor", w.HANDLE), ("background", w.HBRUSH), ("menu", w.LPCWSTR), ("name", w.LPCWSTR)]
+
+
+class Island(Bridge):
+    def __init__(self, hub):
+        self.connect_hub(hub)
+        self.controller = self.view = self.env = None
+        self.error = None
+        self.rect = [0, 0, 1, 1]
+        self.before = None      # window that had the keyboard before we borrowed it
+        self.calls = collections.deque()
+        self.proc = _PROC(self._window_proc)  # Windows keeps only the address, so this must stay alive
+        instance = _k.GetModuleHandleW(None)
+        window_class = _WindowClass(proc=self.proc, instance=instance, name=WINDOW_CLASS)
+        if not _u.RegisterClassW(ctypes.byref(window_class)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        self.hwnd = _u.CreateWindowExW(EX_TOPMOST | EX_TOOLWINDOW | EX_NOACTIVATE | EX_NOREDIRECTIONBITMAP, WINDOW_CLASS, "Islet", WS_POPUP,
+                                       0, 0, WIDTH, HEIGHT, None, None, instance, None)
+        if not self.hwnd:
+            raise ctypes.WinError(ctypes.get_last_error())
+        self._shape(self.rect)
+        self.place()
+        # Without this, .NET finishes asynchronous calls on other threads, where WebView2 refuses to work.
+        SynchronizationContext.SetSynchronizationContext(WindowsFormsSynchronizationContext())
+        CoreWebView2Environment.SetLoaderDllFolderPath(str(self._loader()))
+        folder = paths.private_dir(paths.STATE / "webview")
+        options = CoreWebView2EnvironmentOptions()
+        options.AdditionalBrowserArguments = BROWSER_ARGUMENTS
+        self._then(CoreWebView2Environment.CreateAsync(None, str(folder), options), self._have_env)
+
+    @staticmethod
+    def _loader():
+        arch = "arm64" if platform.machine() == "ARM64" and "ARM64" in sys.version else "x64"
+        return _webview2() / "runtimes" / f"win-{arch}" / "native"
+
+    # -- starting the web view ----------------------------------------------
+    def _then(self, task, fn):
+        def done():
+            try:
+                fn(task.GetAwaiter().GetResult())
+            except Exception as e:  # nothing above us would report it
+                self.error = e
+                _u.PostQuitMessage(1)
+        task.GetAwaiter().OnCompleted(Action(done))
+
+    def _have_env(self, env):
+        self.env = env
+        options = env.CreateCoreWebView2ControllerOptions()
+        options.IsInPrivateModeEnabled = True
+        self._then(env.CreateCoreWebView2ControllerAsync(IntPtr(self.hwnd), options), self._have_controller)
+
+    def _have_controller(self, controller):
+        self.controller, self.view = controller, controller.CoreWebView2
+        controller.DefaultBackgroundColor = Color.FromArgb(0, 0, 0, 0)
+        settings = self.view.Settings
+        for name in ("AreDevToolsEnabled", "AreDefaultContextMenusEnabled", "AreBrowserAcceleratorKeysEnabled", "AreDefaultScriptDialogsEnabled",
+                     "AreHostObjectsAllowed", "IsStatusBarEnabled", "IsZoomControlEnabled", "IsPinchZoomEnabled", "IsSwipeNavigationEnabled",
+                     "IsGeneralAutofillEnabled", "IsPasswordAutosaveEnabled", "IsReputationCheckingRequired"):
+            setattr(settings, name, False)
+        self.view.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All)
+        self.view.WebResourceRequested += self._serve
+        self.view.WebMessageReceived += lambda _s, e: self.receive(e.TryGetWebMessageAsString())
+        self.view.NavigationStarting += self._policy
+        self.view.NewWindowRequested += lambda _s, e: setattr(e, "Handled", True)
+        self.view.ProcessFailed += self._failed
+        self.place()
+        controller.IsVisible = True
+        _u.SetWindowPos(self.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW)
+        self.view.Navigate(ORIGIN + "desktop.html")
+
+    def _serve(self, _sender, e):
+        uri = e.Request.Uri
+        found = self.page(uri[len(ORIGIN):].partition("?")[0]) if uri.startswith(ORIGIN) else None
+        if not found:
+            e.Response = self.env.CreateWebResourceResponse(None, 404, "Not Found", "")
+            return
+        kind, data = found
+        e.Response = self.env.CreateWebResourceResponse(MemoryStream(Array[Byte](data)), 200, "OK",
+                                                        f"Content-Type: {kind}\r\nCache-Control: no-store\r\nContent-Security-Policy: {CSP}")
+
+    @staticmethod
+    def _policy(_sender, e):
+        if not e.Uri.startswith(ORIGIN):
+            e.Cancel = True
+
+    def _failed(self, _sender, e):
+        if e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited:
+            self.error = RuntimeError("The WebView2 browser process stopped")
+            _u.PostQuitMessage(1)
+        elif e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited:
+            self.ready = False
+            self.view.Reload()
+
+    # -- the window ---------------------------------------------------------
+    def _scale(self):
+        return _u.GetDpiForWindow(self.hwnd) / 96
+
+    def place(self):
+        area = w.RECT()
+        _u.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)  # the main screen without its taskbar
+        for _ in range(2):  # moving to a screen with another scale changes our size
+            scale = self._scale()
+            width, height = round(WIDTH * scale), round(HEIGHT * scale)
+            _u.SetWindowPos(self.hwnd, HWND_TOPMOST, area.left + (area.right - area.left - width) // 2, area.top, width, height, SWP_NOACTIVATE)
+        if self.controller:
+            self.controller.Bounds = Rectangle(0, 0, width, height)
+        self._shape(self.rect)
+
+    def _shape(self, rect):
+        """Only the island itself exists; clicks anywhere else reach the windows below."""
+        self.rect = rect
+        x, y, width, height = rect
+        s = self._scale()
+        region = _g.CreateRectRgn(int(x * s), int(y * s), round((x + width) * s), round((y + height) * s))
+        _u.SetWindowRgn(self.hwnd, region, True)  # the system owns the region from here on
+
+    def _focus(self, on):
+        """Take the keyboard only while the user types a city, and give it back after."""
+        style = _u.GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE)
+        if on:
+            self.before = _u.GetForegroundWindow()
+            _u.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style & ~EX_NOACTIVATE)
+            _u.SetForegroundWindow(self.hwnd)
+            self.controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)
+        else:
+            _u.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style | EX_NOACTIVATE)
+            if self.before and _u.GetForegroundWindow() == self.hwnd and _u.IsWindow(self.before):
+                _u.SetForegroundWindow(self.before)
+            self.before = None
+
+    def _window_proc(self, hwnd, message, wparam, lparam):
+        if message == WM_CALL:
+            while self.calls:
+                fn, args = self.calls.popleft()
+                fn(*args)
+            return 0
+        if message == WM_ERASEBKGND:
+            return 1
+        if message == WM_MOUSEACTIVATE and _u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_NOACTIVATE:
+            return MA_NOACTIVATE
+        if message in (WM_DISPLAYCHANGE, WM_DPICHANGED) or (message == WM_SETTINGCHANGE and wparam == 0x2F):  # SPI_SETWORKAREA
+            self._later(self.place)
+            return 0
+        if message == WM_CLOSE or (message == WM_ENDSESSION and wparam):
+            _u.PostQuitMessage(0)
+            return 0
+        return _u.DefWindowProcW(hwnd, message, wparam, lparam)
+
+    # -- what Bridge needs --------------------------------------------------
+    def _later(self, fn, *args):
+        self.calls.append((fn, args))
+        _u.PostMessageW(self.hwnd, WM_CALL, 0, 0)
+
+    def _after(self, seconds, fn):
+        timer = threading.Timer(seconds, fn)
+        timer.daemon = True
+        timer.start()
+
+    def _evaluate(self, script, done=None):
+        task = self.view.ExecuteScriptAsync(script)
+        if done:
+            self._then(task, lambda result: done(json.loads(result)))
+
+    def _quit(self):
+        _u.PostQuitMessage(0)
+
+    def loop(self):
+        message = w.MSG()
+        while _u.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+            _u.TranslateMessage(ctypes.byref(message))
+            _u.DispatchMessageW(ctypes.byref(message))
+        if self.controller:
+            self.controller.Close()
+        _u.DestroyWindow(self.hwnd)
+        if self.error:
+            raise RuntimeError(f"The island could not be shown: {self.error}")
+
+
+def run(hub):
+    Island(hub).loop()
+
+
+ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # sharp on every screen

@@ -7,21 +7,25 @@ import socket
 import ssl
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-TMP = Path(tempfile.mkdtemp(prefix="islet-", dir=f"/run/user/{os.getuid()}"))
-os.environ.update(ISLET_SOCKET=str(TMP / "s"), XDG_CONFIG_HOME=str(TMP / "cfg"), XDG_STATE_HOME=str(TMP / "state"), XDG_DATA_HOME=str(TMP / "data"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sandbox  # noqa: E402
+from sandbox import WINDOWS  # noqa: E402
 
-from islet import adapters, certs, demo, describe, hub as hubmod, install, network, pairing, store, system, web  # noqa: E402
+TMP = sandbox.create("islet-")
+
+from islet import adapters, certs, demo, describe, hub as hubmod, install, link, network, pairing, store, system, web  # noqa: E402
+
+# Git for Windows brings one, but not on the PATH.
+OPENSSL = shutil.which("openssl") or r"C:\Program Files\Git\usr\bin\openssl.exe"
 
 
 def tearDownModule():
-    shutil.rmtree(TMP)
+    shutil.rmtree(TMP, ignore_errors=WINDOWS)
 
 
 def until(check, seconds=4):
@@ -198,7 +202,7 @@ class Live(unittest.TestCase):
         return cookie.split(";")[0].partition("=")[2]
 
     def hook(self, agent="claude", **payload):
-        p = subprocess.Popen([str(ROOT / "islet/hooks/islet-hook.py"), agent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p = subprocess.Popen([str(sandbox.HOOK), agent], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         p.stdin.write(json.dumps({"cwd": "/tmp/p", **payload}).encode())
         p.stdin.close()
         return p
@@ -236,16 +240,16 @@ class Live(unittest.TestCase):
         self.assertEqual((p.wait(5), p.stdout.read()), (0, b""))
 
     def test_islet_not_running(self):
-        r = subprocess.run([str(ROOT / "islet/hooks/islet-hook.py"), "claude"], input=b'{"hook_event_name":"PermissionRequest"}',
+        r = subprocess.run([str(sandbox.HOOK), "claude"], input=b'{"hook_event_name":"PermissionRequest"}',
                            capture_output=True, env={**os.environ, "ISLET_SOCKET": "/nonexistent"}, timeout=5)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
 
     def test_junk_on_the_socket(self):
         for junk in (b"hello\n", b'{"agent":"claude","size":-1}\n', b'{"agent":"claude","size":2}\n[]', b'{"agent":"claude","size":900}\n{}'):
-            s = socket.socket(socket.AF_UNIX)
-            s.connect(os.environ["ISLET_SOCKET"])
+            s = link.connect()
             s.sendall(junk)
-            s.shutdown(socket.SHUT_WR)
+            if not WINDOWS:  # pipes cannot be closed one way; there the five-second limit ends it
+                s.shutdown(socket.SHUT_WR)
             self.assertEqual(s.recv(10), b"")
             s.close()
 
@@ -302,9 +306,10 @@ class Live(unittest.TestCase):
 class Tls(unittest.TestCase):
     def test_chain_is_valid_for_this_host_only(self):
         chain, key, ca, _ = certs.ensure("192.168.0.9", "box.local", TMP / "tls")
-        self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+        if not WINDOWS:
+            self.assertEqual(key.stat().st_mode & 0o777, 0o600)
         for args, ok in ((["-verify_ip", "192.168.0.9"], True), (["-verify_hostname", "box.local"], True), (["-verify_ip", "192.168.0.8"], False)):
-            r = subprocess.run(["openssl", "verify", "-purpose", "sslserver", "-x509_strict", *args, "-CAfile", ca, chain], capture_output=True, text=True)
+            r = subprocess.run([OPENSSL, "verify", "-purpose", "sslserver", "-x509_strict", *args, "-CAfile", ca, chain], capture_output=True, text=True)
             self.assertEqual(r.returncode == 0, ok, r.stderr)
         again = certs.ensure("192.168.0.10", "box.local", TMP / "tls")
         self.assertEqual(ca.read_bytes(), again[2].read_bytes(), "a new IP keeps the authority a phone may trust")
@@ -319,9 +324,10 @@ class Tls(unittest.TestCase):
         evil = certs._build(certs._name("bank.example"), x509.load_pem_x509_certificate(ca.read_bytes()).subject, key, ca_key,
                             [(x509.SubjectAlternativeName([x509.DNSName("bank.example")]), False)])
         (TMP / "evil.crt").write_bytes(evil.public_bytes(serialization.Encoding.PEM))
-        r = subprocess.run(["openssl", "verify", "-CAfile", ca, TMP / "evil.crt"], capture_output=True, text=True)
+        r = subprocess.run([OPENSSL, "verify", "-CAfile", ca, TMP / "evil.crt"], capture_output=True, text=True)
         self.assertIn("permitted subtree violation", r.stderr)
 
+    @unittest.skipIf(WINDOWS and not os.environ.get("ISLET_TEST_LAN"), "Windows Firewall would ask about Python; set ISLET_TEST_LAN=1 to run it")
     def test_lan_server_speaks_tls(self):
         lan = next((c for c in network.candidates() if c["mode"] == "lan"), None)
         if not lan:
@@ -368,6 +374,71 @@ class Misc(unittest.TestCase):
         with self.assertRaises(SystemExit):
             install.edit_json(f, lambda c: install.with_hooks(c, "claude"))
         self.assertEqual(f.read_text(), "{ nope")
+
+    def test_settings_keep_their_text(self):
+        f = TMP / "accents.json"
+        f.write_bytes(b"\xef\xbb\xbf" + '{"note": "ação → ok"}'.encode())
+        self.assertTrue(install.edit_json(f, lambda c: install.with_hooks(c, "codex")))
+        self.assertEqual(json.loads(f.read_bytes().decode())["note"], "ação → ok")
+        self.assertTrue(install.connected(f))
+
+    def test_powershell_is_a_shell(self):
+        card = describe.describe("PowerShell", {"command": "Remove-Item x", "description": "Clean"})
+        self.assertEqual((card["title"], card["note"], card["partial"]), ("Run a command", "Clean", False))
+        self.assertEqual(describe.activity("PowerShell", {"command": "ls"}), "Running ls")
+
+
+@unittest.skipUnless(WINDOWS, "Windows only")
+class Windows(unittest.TestCase):
+    def test_pipe_has_a_secret_name_and_one_owner(self):
+        from islet import link_windows
+        with mock.patch.dict(os.environ):
+            del os.environ["ISLET_SOCKET"]
+            names = set()
+            for _ in range(2):
+                listener = link.Listener()
+                name = link_windows.NAME_FILE.read_text()
+                names.add(name)
+                self.assertRegex(name, r"^\\\\\.\\pipe\\islet-[0-9a-f]{32}$")
+                # Nobody but this user, not even for reading.
+                sddl = subprocess.run(["powershell", "-NoProfile", "-Command",
+                                       f"$p = New-Object IO.Pipes.NamedPipeClientStream('.', '{name[9:]}', 'InOut'); $p.Connect(2000); "
+                                       "$p.GetAccessControl().Access | ForEach-Object { $_.IdentityReference.Value }; [Security.Principal.WindowsIdentity]::GetCurrent().Name"],
+                                      capture_output=True, text=True).stdout.split("\n")
+                who = [line.strip() for line in sddl if line.strip()]
+                self.assertEqual(len(who), 2, who)
+                self.assertEqual(who[0], who[1])
+                with self.assertRaises(SystemExit):
+                    link.Listener()
+                listener.close()
+                self.assertFalse(link_windows.NAME_FILE.exists())
+            self.assertEqual(len(names), 2)
+
+    def test_agent_is_found_behind_a_shell(self):
+        me = link.agent_process(os.getpid(), True)
+        self.assertEqual(me[0], os.getpid())
+        self.assertTrue(link.alive(me))
+        self.assertFalse(link.alive((me[0], me[1] - 5)))
+        p = subprocess.Popen(["cmd", "/c", "ping -n 4 127.0.0.1 >nul"])
+        self.assertEqual(link.agent_process(p.pid, True)[0], os.getpid())
+        p.kill()
+        p.wait()
+
+    def test_path_is_changed_and_restored(self):
+        from islet.windows import changed_path
+        for before in ("", r"C:\a;%USERPROFILE%\b", r"C:\a;;C:\b"):
+            after = changed_path(before, r"C:\Islet", True)
+            self.assertEqual(changed_path(after, "C:\\islet\\", True), after)
+            self.assertEqual(changed_path(after, r"C:\Islet", False), before)
+
+    def test_hook_commands(self):
+        claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]
+        self.assertEqual((claude["command"], claude["args"]), (str(install.HOOK), ["claude"]))
+        codex = install.with_hooks({}, "codex")["hooks"]["PreToolUse"][0]["hooks"][0]
+        self.assertEqual(codex["command"], codex["commandWindows"])
+        for shell in (["cmd", "/d", "/c"], ["powershell", "-NoProfile", "-Command"]):
+            r = subprocess.run([*shell, codex["commandWindows"]], input=b"{}", capture_output=True)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""), shell)
 
 
 if __name__ == "__main__":

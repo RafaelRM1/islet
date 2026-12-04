@@ -1,7 +1,9 @@
 import { AGENTS, STATES, askCard, duration, el, icon, keyed, now, renderMedia, renderMeters, sessionRow, sessionTime, syncClock, tick, weatherText } from "./core.js"
 
 const $ = (id) => document.getElementById(id)
-const post = (op, data = {}) => window.webkit.messageHandlers.islet.postMessage(JSON.stringify({ op, ...data }))
+const app = window.webkit?.messageHandlers?.islet ?? window.chrome.webview // WebKitGTK on Linux, WebView2 on Windows
+const post = (op, data = {}) => app.postMessage(JSON.stringify({ op, ...data }))
+document.documentElement.classList.toggle("windows", !window.webkit)
 const island = $("island")
 let agents = { sessions: [], requests: [] }
 let status = {}
@@ -219,7 +221,7 @@ function renderPhone() {
           "Enter this code. It works once, for five minutes.",
         ].filter(Boolean).map((text) => el("li", { text })), el("div", { class: "code", text: `${p.code.slice(0, 4)}-${p.code.slice(4)}` }))))
     else if (p.url) parts.push(el("button", { class: "soft", text: "Pair a phone", onclick: () => post("phone.code") }))
-    if (p.firewall) parts.push(el("div", {}, el("p", { class: "hint", text: "Your firewall (ufw) is on. If the phone cannot connect, run this once in a terminal:" }), el("code", { text: p.firewall })))
+    if (p.firewall) parts.push(el("div", {}, el("p", { class: "hint", text: p.firewallHint }), el("code", { text: p.firewall })))
     if (p.url) parts.push(el("p", { class: "hint", text: `Address: ${p.url}${p.ipUrl !== p.url ? ` or ${p.ipUrl}` : ""}` }))
     if (p.fingerprint && p.code) parts.push(el("p", { class: "hint", text: `Certificate SHA-256: ${p.fingerprint}` }))
   }

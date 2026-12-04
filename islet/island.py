@@ -1,10 +1,9 @@
-"""The always-on-top island: a transparent GTK window around one local web view.
+"""The always-on-top island on Linux: a transparent GTK window around one local web view.
 
 The page is served from memory over a private `islet:` scheme and talks to Python
 through WebKit's message handler, so the desktop side opens no network port at all.
 """
-import json
-import threading
+import signal
 
 import cairo
 import gi
@@ -14,22 +13,14 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
-from . import network, paths  # noqa: E402
+from .bridge import HEIGHT, WIDTH, Bridge  # noqa: E402
 
-WIDTH, HEIGHT = 660, 690
-TYPES = {"html": "text/html", "css": "text/css", "js": "text/javascript"}
-PAGE_FILES = {"desktop.html", "desktop.css", "desktop.js", "base.css", "core.js"}
 CSP = "default-src 'none'; script-src islet:; style-src islet:; img-src islet:"
 
 
-class Island(Gtk.Window):
+class Island(Bridge, Gtk.Window):
     def __init__(self, hub):
         super().__init__(title="Islet", type=Gtk.WindowType.TOPLEVEL)
-        self.hub = hub
-        self.ready = self.watching = False
-        self.queued = set()
-        self.code = None
-
         self.set_type_hint(Gdk.WindowTypeHint.DOCK)
         self.set_decorated(False)
         self.set_resizable(False)
@@ -50,7 +41,7 @@ class Island(Gtk.Window):
         context.get_security_manager().register_uri_scheme_as_secure("islet")
         manager = WebKit2.UserContentManager()
         manager.register_script_message_handler("islet")
-        manager.connect("script-message-received::islet", self._message)
+        manager.connect("script-message-received::islet", lambda _m, r: self.receive(r.get_js_value().to_string()))
         self.view = WebKit2.WebView(web_context=context, user_content_manager=manager)
         settings = self.view.get_settings()
         settings.set_enable_developer_extras(False)
@@ -62,9 +53,7 @@ class Island(Gtk.Window):
         self.view.set_size_request(WIDTH, HEIGHT)
         self.add(self.view)
 
-        hub.store.listeners.append(lambda: self.push("agents"))
-        hub.status_listeners.append(lambda: self.push("status"))
-        hub.phone_listeners.append(lambda: self.push("phone"))
+        self.connect_hub(hub)
         screen = self.get_screen()
         screen.connect("monitors-changed", lambda *_: self.place())
         screen.connect("size-changed", lambda *_: self.place())
@@ -88,13 +77,10 @@ class Island(Gtk.Window):
 
     # -- page ---------------------------------------------------------------
     def _serve(self, request):
-        name = request.get_path().lstrip("/")
-        if name in PAGE_FILES:
-            data, kind = (paths.WEB / name).read_bytes(), TYPES[name.rsplit(".", 1)[-1]]
-        elif name == "art" and (art := self.hub.media.art()):
-            kind, data = art
-        else:
+        found = self.page(request.get_path().lstrip("/"))
+        if not found:
             return request.finish_error(GLib.Error.new_literal(Gio.io_error_quark(), "Not found", Gio.IOErrorEnum.NOT_FOUND))
+        kind, data = found
         response = WebKit2.URISchemeResponse.new(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data))
         response.set_content_type(kind)
         from_headers = gi.repository.Soup.MessageHeaders.new(gi.repository.Soup.MessageHeadersType.RESPONSE)
@@ -111,83 +97,29 @@ class Island(Gtk.Window):
             return True
         return False
 
-    def push(self, kind):
-        """Send a fresh snapshot to the page. Safe from any thread; bursts collapse into one."""
-        if kind not in self.queued:
-            self.queued.add(kind)
-            GLib.idle_add(self._push, kind)
+    # -- what Bridge needs --------------------------------------------------
+    def _later(self, fn, *args):
+        GLib.idle_add(lambda: (fn(*args), False)[1])
 
-    def _push(self, kind):
-        self.queued.discard(kind)
-        if self.ready:
-            data = self.hub.agents() if kind == "agents" else self.hub.status if kind == "status" else self._phone()
-            self._call(kind, data)
-        return False
+    def _after(self, seconds, fn):
+        GLib.timeout_add_seconds(seconds, lambda: (fn(), False)[1])
 
-    def _call(self, name, *args):
-        script = f"window.islet.{name}({', '.join(json.dumps(a) for a in args)})"
+    def _evaluate(self, script):
         self.view.evaluate_javascript(script, -1, None, None, None, None)
 
-    def _phone(self):
-        info = {**self.hub.phone_info, "devices": self.hub.pairing.public(), "networks": []}
-        if info["mode"] == "off":
-            info["networks"] = network.candidates()
-        elif info.get("url") and self.code and self.hub.pairing.code == self.code:
-            import qrcode
-            q = qrcode.QRCode(border=0, error_correction=qrcode.constants.ERROR_CORRECT_M)
-            # After '#', so the code never appears in a request line.
-            q.add_data(f"{info['url']}#{self.code}")
-            q.make(fit=True)
-            info.update(code=self.code, qr=["".join("1" if c else "0" for c in row) for row in q.get_matrix()])
-        return info
+    def _focus(self, on):
+        self.set_accept_focus(on)
+        if on:
+            self.present_with_time(Gtk.get_current_event_time())
+            self.view.grab_focus()
 
-    # -- messages from the page ---------------------------------------------
-    def _message(self, _manager, result):
-        m = json.loads(result.get_js_value().to_string())
-        op, hub = m["op"], self.hub
-        if op == "ready":
-            self.ready = True
-            for kind in ("agents", "status", "phone"):
-                self.push(kind)
-        elif op == "shape":
-            self._shape(m["rect"])
-        elif op == "watch":
-            if m["on"] != self.watching:
-                self.watching = m["on"]
-                hub.watch(1 if m["on"] else -1)
-        elif op == "focus":
-            self.set_accept_focus(m["on"])
-            if m["on"]:
-                self.present_with_time(Gtk.get_current_event_time())
-                self.view.grab_focus()
-        elif op == "decide":
-            self._call("reply", m["reply"], hub.decide(m["id"], m["decision"], "island"))
-        elif op == "quit":
-            Gtk.main_quit()
-        elif op == "phone.look":
-            self.push("phone")
-        elif op == "phone.code":
-            self.code = hub.pairing.new_code()[0]
-            self.push("phone")
-            GLib.timeout_add_seconds(301, lambda: self.push("phone"))
-        elif op == "phone.revoke":
-            hub.pairing.revoke(m["id"])
-            self.push("phone")
-        elif op in ("phone.on", "phone.off", "media", "weather"):
-            threading.Thread(target=self._slow, args=(op, m), daemon=True).start()
-
-    def _slow(self, op, m):
-        if op == "media":
-            self.hub.media.control(m["action"])
-            self.hub.kick.set()
-        elif op == "weather":
-            GLib.idle_add(self._call, "reply", m["reply"], self.hub.set_city(m["city"]))
-        else:
-            self.hub.set_phone(m["mode"] if op == "phone.on" else "off", m.get("iface"))
-            self.push("phone")
+    def _quit(self):
+        Gtk.main_quit()
 
 
 def run(hub):
     GLib.set_prgname("islet")
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, lambda *_: Gtk.main_quit())
     Island(hub)
     Gtk.main()

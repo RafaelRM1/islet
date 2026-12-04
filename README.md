@@ -1,6 +1,6 @@
 # Islet
 
-A Dynamic Island for Linux Mint that keeps an eye on Claude Code, Codex and OpenCode. It shows
+A Dynamic Island for Linux Mint and Windows 11 that keeps an eye on Claude Code, Codex and OpenCode. It shows
 what each session is doing, lets you allow or deny permission requests from the desktop or your
 iPhone, and has a system monitor, clock, weather and now playing.
 
@@ -8,11 +8,22 @@ Everything runs on your computer. There is no account and no server of ours.
 
 ## Install
 
+**Linux Mint**
+
 ```bash
 ./install.sh
 ```
 
 It lists every file it will touch and asks first. Then start **Islet** from the menu, or run `islet`.
+
+**Windows 11**
+
+Run `IsletSetup.exe` and choose which agents to connect. It needs no Python and no administrator
+rights, and installs for your user only. Claude Code, Codex and OpenCode must run directly on
+Windows, not inside WSL. [Building the installer](#building-the-windows-installer) is one command.
+
+The installer is not signed, so Windows may warn about it or, with Smart App Control on, refuse to
+run it or parts of Islet.
 
 **Codex needs one more step.** It only runs hooks you have trusted: open Codex, type `/hooks`,
 and trust the Islet entries. Sessions that were already open may need a restart.
@@ -23,9 +34,10 @@ and trust the Islet entries. Sessions that were already open may need a restart.
 | `islet demo` | Send sample sessions to the running island |
 | `islet doctor` | Show what is installed and connected |
 | `islet wireguard` | Create a private tunnel for the iPhone |
-| `islet uninstall` | Disconnect the agents and remove everything |
+| `islet uninstall` | Disconnect the agents and remove everything. On Windows, use Settings, Apps instead |
+| `islet quit` | Close the island (Windows) |
 
-The packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`, `python3-cryptography`,
+On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`, `python3-cryptography`,
 `gir1.2-webkit2-4.1`) are checked by the installer, which prints the `apt` line if one is missing.
 
 ## What the states mean
@@ -55,7 +67,8 @@ The island opens by itself with the full command, and every other option of the 
 
 With Claude Code and OpenCode the agent's own prompt stays available too, and the first answer
 wins. Codex shows its prompt only after Islet lets go: click **Answer in terminal**, or wait 30
-minutes. Change that under `hold_seconds` in `~/.config/islet/config.json`.
+minutes. Change that under `hold_seconds` in `~/.config/islet/config.json`
+(`%LOCALAPPDATA%\Islet\config\config.json` on Windows).
 
 If Islet is not running, the agents behave as if it was not installed. It never allows anything
 on its own.
@@ -75,13 +88,13 @@ no account:
 islet wireguard
 ```
 
-It writes the keys, shows a QR code for the WireGuard app, and prints the `sudo` commands to turn
-it on. Away from home, the phone must be able to reach this computer, which usually means
+It writes the keys, shows a QR code for the WireGuard app, and prints the administrator commands to
+turn it on. Away from home, the phone must be able to reach this computer, which usually means
 forwarding UDP 51820 on your router and passing `--endpoint`. Tailscale also works if you already
 use it, but it needs an account.
 
-**If the phone cannot connect**, the firewall is the usual reason. When `ufw` is on, the island
-shows the exact rule to add.
+**If the phone cannot connect**, the firewall is the usual reason. When `ufw` is on, or on Windows,
+the island shows the exact rule to add.
 
 **Limits.** The phone updates live while the app is open. It gets no notifications while closed:
 iOS only delivers those through Apple's push servers, which this app does not use.
@@ -97,6 +110,9 @@ island under iPhone.
 | Codex | [Hooks](https://developers.openai.com/codex/hooks) | `~/.codex/hooks.json` |
 | OpenCode 2.x, and 1.18.29+ | [Plugin](https://opencode.ai/docs/build/plugins/server) | `~/.config/opencode/plugins/islet.js` |
 
+On Windows, `~` is your user folder (`%USERPROFILE%`). There the hook is a small native program,
+`islet-hook.exe`, which Claude Code starts without a shell.
+
 Your existing settings and hooks are kept, and the original file is saved once as
 `*.before-islet`.
 
@@ -107,15 +123,16 @@ working until Claude Code reports that it is idle, about a minute later.
 ## Privacy and security
 
 - Hooks talk to a Unix socket only your user can open. The socket accepts events but cannot answer
-  requests.
+  requests. On Windows it is a named pipe with the same limits and a new random name at each start.
 - The desktop side opens no network port. The phone server listens on one private address, on one
   network interface.
 - Phones are paired with a single-use code that lasts five minutes. Their tokens are stored hashed.
 - The local certificate authority is restricted to private addresses and this computer's `.local`
   name, so it cannot vouch for public websites.
-- Sessions live in memory only. `~/.local/state/islet/decisions.log` records who allowed or denied
-  which tool, without the command.
-- The only internet request is the weather, and only after you set a city. It goes to
+- Sessions live in memory only. `~/.local/state/islet/decisions.log`
+  (`%LOCALAPPDATA%\Islet\state` on Windows) records who allowed or denied which tool, without the
+  command.
+- The only internet request Islet makes is the weather, and only after you set a city. It goes to
   [Open-Meteo](https://open-meteo.com) with the city's coordinates rounded to about 1 km.
 - Programs running as your user, including an agent you let run freely, could tamper with Islet's
   files like any others of yours. Islet is a convenient place to answer, not a sandbox.
@@ -128,3 +145,29 @@ node --test tests/test_opencode_plugin.mjs    # OpenCode plugin against fake 1.x
 python3 tests/island_smoke.py                 # opens the real island and presses its buttons
 python3 tests/agents_e2e.py                   # real Claude Code and Codex against a fake local model
 ```
+
+On Windows, use `python` from an environment with `packaging/windows/requirements.txt`, and first run
+`powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1 -HookOnly`. The last test drives
+only Claude Code there.
+
+## Building the Windows installer
+
+With Python 3.12 and [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\build.ps1
+```
+
+The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the folder's path is long.
+
+## What differs between the two systems
+
+| | Linux | Windows |
+| --- | --- | --- |
+| Window | GTK and WebKitGTK (`island.py`) | Win32 and WebView2 (`island_windows.py`) |
+| Hooks | Unix socket (`link_unix.py`) | Named pipe (`link_windows.py`) |
+| Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
+| Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
+| Temperature | Shown | Not shown: Windows reserves it for administrators |
+
+Everything else is shared.

@@ -7,20 +7,27 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
-from . import network, paths
+from . import link, network, paths
 
 APP = paths.DATA / "app"
 HOOK = APP / "islet" / "hooks" / "islet-hook.py"
 PLUGIN_SOURCE = paths.PKG / "hooks" / "opencode-islet.js"
 BIN = paths.HOME / ".local" / "bin" / "islet"
 APPLICATIONS = Path(os.environ.get("XDG_DATA_HOME") or paths.HOME / ".local/share") / "applications" / "islet.desktop"
-AUTOSTART = paths.CONFIG.parent / "autostart" / "islet.desktop"
+AUTOSTART = paths.XDG_CONFIG / "autostart" / "islet.desktop"
+if paths.WINDOWS:
+    from . import windows
+    # Setup puts the program here; from a source folder, packaging/windows/build.ps1 makes the hook.
+    PACKAGED = getattr(sys, "frozen", False)
+    APP = Path(sys.executable).parent if PACKAGED else paths.PKG.parent / "build"
+    HOOK = APP / "islet-hook.exe"
 
 CLAUDE = Path(os.environ.get("CLAUDE_CONFIG_DIR") or paths.HOME / ".claude") / "settings.json"
 CODEX = Path(os.environ.get("CODEX_HOME") or paths.HOME / ".codex") / "hooks.json"
-OPENCODE = paths.CONFIG.parent / "opencode" / "plugins" / "islet.js"
+OPENCODE = paths.XDG_CONFIG / "opencode" / "plugins" / "islet.js"
 
 WAIT = 6 * 3600 + 60  # a little longer than Islet holds a request, so Islet lets go first
 EVENTS = {
@@ -30,14 +37,22 @@ EVENTS = {
               "Stop", "Interrupt", "SessionEnd"],
 }
 PACKAGES = {"gi": "python3-gi", "cairo": "python3-gi-cairo", "psutil": "python3-psutil", "qrcode": "python3-qrcode", "cryptography": "python3-cryptography"}
+if paths.WINDOWS:
+    PACKAGES = {"clr": "pythonnet", "webview": "pywebview", "psutil": "psutil", "qrcode": "qrcode", "cryptography": "cryptography", "winrt": "winrt-runtime"}
 
 
 def hook_command(agent):
-    return f"'{HOOK}' {agent}" if " " in str(HOOK) else f"{HOOK} {agent}"
+    if paths.WINDOWS:
+        if agent == "claude":  # started directly, whatever shell it would use
+            return {"command": str(HOOK), "args": [agent]}
+        command = f"{windows.command_path(HOOK)} {agent}"
+        return {"command": command, "commandWindows": command}
+    return {"command": f"'{HOOK}' {agent}" if " " in str(HOOK) else f"{HOOK} {agent}"}
 
 
 def ours(handler):
-    return "islet-hook.py" in str(handler.get("command", "")) if isinstance(handler, dict) else False
+    command = str(handler.get("command", "")) if isinstance(handler, dict) else ""
+    return "islet-hook.py" in command or "islet-hook.exe" in command.lower()
 
 
 def without_hooks(config):
@@ -66,7 +81,7 @@ def with_hooks(config, agent):
     hooks = config.setdefault("hooks", {})
     for event in EVENTS[agent]:
         timeout = WAIT if event == "PermissionRequest" else 3
-        hooks.setdefault(event, []).append({"hooks": [{"type": "command", "command": hook_command(agent), "timeout": timeout}]})
+        hooks.setdefault(event, []).append({"hooks": [{"type": "command", **hook_command(agent), "timeout": timeout}]})
     return config
 
 
@@ -74,9 +89,10 @@ def edit_json(path, change, keep_copy=True):
     """Apply `change` to a JSON file, through symlinks, keeping its mode and one backup."""
     path = Path(os.path.realpath(path))
     exists = path.exists()
-    if exists and path.read_text().strip():
+    text = path.read_text(encoding="utf-8-sig") if exists else ""  # Windows editors may add a byte order mark
+    if text.strip():
         try:
-            before = json.loads(path.read_text())
+            before = json.loads(text)
         except ValueError as e:
             raise SystemExit(f"{path} is not valid JSON ({e}). Nothing was changed; fix it and run this again.")
         if not isinstance(before, dict):
@@ -102,6 +118,8 @@ def desktop_entry():
 
 
 def missing():
+    if getattr(sys, "frozen", False):
+        return []  # Setup brings everything
     import importlib
     out = []
     for module, package in PACKAGES.items():
@@ -109,6 +127,8 @@ def missing():
             importlib.import_module(module)
         except ImportError:
             out.append(package)
+    if paths.WINDOWS:
+        return out
     try:
         import gi
         gi.require_version("WebKit2", "4.1")
@@ -117,17 +137,32 @@ def missing():
     return out
 
 
+def connect_agents(targets):
+    if "claude" in targets:
+        edit_json(CLAUDE, lambda c: with_hooks(c, "claude"))
+    if "codex" in targets:
+        edit_json(CODEX, lambda c: with_hooks(c, "codex"))
+    if "opencode" in targets:
+        paths.write_private(OPENCODE, PLUGIN_SOURCE.read_text(encoding="utf-8"), 0o644)
+
+
 def install(args):
+    if paths.WINDOWS and not PACKAGED:
+        print("On Windows, Islet is installed with IsletSetup.exe. See packaging/windows.")
+        return 1
     if missing():
         print(f"Some packages are missing. Install them, then run this again:\n\n  sudo apt install {' '.join(missing())}")
         return 1
-    targets = args.only or ["claude", "codex", "opencode"]
+    targets = [] if args.no_agents else args.only or ["claude", "codex", "opencode"]
     print("This will:")
-    print(f"  copy the app to      {APP}")
-    print(f"  add the command      {BIN}")
-    print(f"  add a menu entry     {APPLICATIONS}")
+    if paths.WINDOWS:
+        print(f"  add to your PATH     {APP}")
+    else:
+        print(f"  copy the app to      {APP}")
+        print(f"  add the command      {BIN}")
+        print(f"  add a menu entry     {APPLICATIONS}")
     if not args.no_autostart:
-        print(f"  start at login       {AUTOSTART}")
+        print(f"  start at login       {'yes' if paths.WINDOWS else AUTOSTART}")
     if "claude" in targets:
         print(f"  add hooks to         {CLAUDE}")
     if "codex" in targets:
@@ -139,6 +174,23 @@ def install(args):
         print("Nothing was changed.")
         return 1
 
+    if paths.WINDOWS:
+        windows.user_path(APP, True)
+        windows.autostart(None if args.no_autostart else APP / "isletw.exe")
+    else:
+        copy_app(args)
+    connect_agents(targets)
+
+    print("\nInstalled. Start it from the menu (Islet) or with:\n\n  islet\n")
+    if "codex" in targets:
+        print("Codex needs one more step: it only runs hooks you have trusted.\nOpen Codex, type /hooks, and trust the Islet entries.\n")
+    print("Agent sessions that are already open may need a restart to pick this up.")
+    if not paths.WINDOWS and str(BIN.parent) not in os.environ.get("PATH", "").split(":"):
+        print(f"{BIN.parent} is not on your PATH in this terminal; opening a new one usually fixes that.")
+    return 0
+
+
+def copy_app(args):
     source = paths.PKG.resolve()
     if source != (APP / "islet").resolve():
         fresh = APP.with_name(f"app.new.{os.getpid()}")
@@ -156,32 +208,27 @@ def install(args):
     paths.write_private(APPLICATIONS, desktop_entry(), 0o644)
     if not args.no_autostart:
         paths.write_private(AUTOSTART, desktop_entry(), 0o644)
-    if "claude" in targets:
-        edit_json(CLAUDE, lambda c: with_hooks(c, "claude"))
-    if "codex" in targets:
-        edit_json(CODEX, lambda c: with_hooks(c, "codex"))
-    if "opencode" in targets:
-        paths.write_private(OPENCODE, PLUGIN_SOURCE.read_text(), 0o644)
-
-    print("\nInstalled. Start it from the menu (Islet) or with:\n\n  islet\n")
-    if "codex" in targets:
-        print("Codex needs one more step: it only runs hooks you have trusted.\nOpen Codex, type /hooks, and trust the Islet entries.\n")
-    print("Agent sessions that are already open may need a restart to pick this up.")
-    if str(BIN.parent) not in os.environ.get("PATH", "").split(":"):
-        print(f"{BIN.parent} is not on your PATH in this terminal; opening a new one usually fixes that.")
-    return 0
 
 
 def uninstall(args):
     print("This disconnects the agents and removes the app, its settings and paired phones.")
     if not args.yes and input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
         return 1
+    if paths.WINDOWS:
+        windows.quit_running()
     for path in (CLAUDE, CODEX):
         if path.exists():
             edit_json(path, without_hooks, keep_copy=False)
-    if CODEX.exists() and json.loads(CODEX.read_text() or "{}") == {} and not CODEX.with_name("hooks.json.before-islet").exists():
+    if CODEX.exists() and json.loads(CODEX.read_text(encoding="utf-8-sig") or "{}") == {} and not CODEX.with_name("hooks.json.before-islet").exists():
         CODEX.unlink()
-    for path in (OPENCODE, AUTOSTART, APPLICATIONS, BIN):
+    OPENCODE.unlink(missing_ok=True)
+    if paths.WINDOWS:
+        windows.autostart(None)
+        windows.user_path(APP, False)
+        shutil.rmtree(paths.BASE, ignore_errors=True)
+        print("Disconnected. The program itself is removed under Settings, Apps, Installed apps.")
+        return 0
+    for path in (AUTOSTART, APPLICATIONS, BIN):
         path.unlink(missing_ok=True)
     for folder in (paths.DATA, paths.CONFIG, paths.STATE):
         shutil.rmtree(folder, ignore_errors=True)
@@ -191,26 +238,25 @@ def uninstall(args):
 
 def connected(path):
     try:
-        return any(ours(h) for groups in json.loads(path.read_text()).get("hooks", {}).values() for g in groups for h in g.get("hooks", []))
+        return any(ours(h) for groups in json.loads(path.read_text(encoding="utf-8-sig")).get("hooks", {}).values() for g in groups for h in g.get("hooks", []))
     except (OSError, ValueError, AttributeError):
         return False
 
 
 def version(command):
-    if not shutil.which(command):
+    program = shutil.which(command)
+    if not program:
         return "not installed"
     try:
-        out = subprocess.run([command, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        out = subprocess.run([program, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10).stdout.strip()
         return out.splitlines()[0] if out else "installed"
     except (OSError, subprocess.SubprocessError):
         return "installed, but --version failed"
 
 
 def doctor(_args):
-    import socket
-    s = socket.socket(socket.AF_UNIX)
     try:
-        s.connect(str(paths.socket_path()))
+        link.connect().close()
         running = "yes"
     except OSError:
         running = "no"
@@ -219,7 +265,7 @@ def doctor(_args):
     print(f"Claude Code        {version('claude')}; hooks {'connected' if connected(CLAUDE) else 'not connected'}")
     print(f"Codex              {version('codex')}; hooks {'connected (trust them once with /hooks in Codex)' if connected(CODEX) else 'not connected'}")
     print(f"OpenCode           {version('opencode')}; plugin {'connected' if OPENCODE.exists() else 'not connected'}")
-    if OPENCODE.exists() and OPENCODE.read_text() != PLUGIN_SOURCE.read_text():
+    if OPENCODE.exists() and OPENCODE.read_text(encoding="utf-8") != PLUGIN_SOURCE.read_text(encoding="utf-8"):
         print("                   the plugin is from another Islet version; run: islet install")
     phone = paths.read_json(paths.CONFIG / "config.json", {}).get("phone", {"mode": "off"})
     print(f"Phone access       {phone['mode']}")
@@ -227,5 +273,5 @@ def doctor(_args):
     if reason:
         print(f"                   {reason}")
     if where and (rule := network.firewall_command(where, phone["port"])):
-        print(f"                   ufw is on; the phone needs this rule: {rule}")
+        print(f"                   {network.FIREWALL_HINT}\n                   {rule}")
     return 0

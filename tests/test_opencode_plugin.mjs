@@ -4,14 +4,17 @@
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import net from "node:net"
+import os from "node:os"
 import path from "node:path"
 import { test } from "node:test"
+import { pathToFileURL } from "node:url"
 
-const dir = fs.mkdtempSync(path.join(`/run/user/${process.getuid()}`, "islet-oc-"))
-process.env.ISLET_SOCKET = path.join(dir, "s")
+const windows = process.platform === "win32"
+const dir = fs.mkdtempSync(path.join(windows ? os.tmpdir() : `/run/user/${process.getuid()}`, "islet-oc-"))
+process.env.ISLET_SOCKET = windows ? `\\\\.\\pipe\\${path.basename(dir)}` : path.join(dir, "s")
 const copy = path.join(dir, "islet.mjs")
 fs.copyFileSync(new URL("../islet/hooks/opencode-islet.js", import.meta.url), copy)
-const plugin = (await import(copy)).default
+const plugin = (await import(pathToFileURL(copy))).default
 
 const got = []
 let answer = null // what Islet replies to a waiting request; null leaves it open
@@ -133,12 +136,14 @@ test("V1: turn, denial and error", async () => {
 
 test("nothing breaks while Islet is not running", async () => {
   const path_ = process.env.ISLET_SOCKET
-  fs.renameSync(path_, `${path_}.off`)
+  if (windows) process.env.ISLET_SOCKET = `${path_}-off` // pipes cannot be renamed
+  else fs.renameSync(path_, `${path_}.off`)
   const h = hostV2()
   const stop = await plugin.setup(h.ctx)
   h.emit("permission.asked", { id: "per3", sessionID: "main", action: "edit", resources: ["a"] })
   await new Promise((r) => setTimeout(r, 150))
   assert.equal(h.replies.length, 0)
   stop()
-  fs.renameSync(`${path_}.off`, path_)
+  if (windows) process.env.ISLET_SOCKET = path_
+  else fs.renameSync(`${path_}.off`, path_)
 })

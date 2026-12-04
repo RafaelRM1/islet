@@ -3,6 +3,8 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #island { position: relative; background: var(--bg); border-radius: 19px; overflow: hidden; width: 150px; height: 38px; box-shadow: 0 0 0 1px #ffffff14, 0 8px 28px #0007;
   transition: width .42s cubic-bezier(.3, 1.28, .42, 1), height .42s cubic-bezier(.3, 1.16, .42, 1), border-radius .3s ease; }
 #island[data-mode=open] { border-radius: 30px; }
+/* The window is cut to the island there, which would leave only the corners of a shadow. */
+.windows #island { box-shadow: 0 0 0 1px #ffffff24 inset; }
 #pill { position: absolute; inset: 0 0 auto; height: 38px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 14px; width: 100%; transition: opacity .16s; }
 #island[data-mode=open] #pill { opacity: 0; pointer-events: none; }
 #pill:focus-visible { outline-offset: -3px; border-radius: 19px; }

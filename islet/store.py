@@ -21,13 +21,13 @@ def project_name(cwd):
             if git.is_dir():
                 return p.name
             if git.is_file():  # linked worktree: gitdir: /repo/.git/worktrees/name
-                target = Path(git.read_text().partition("gitdir:")[2].strip())
+                target = Path(git.read_text(encoding="utf-8", errors="replace").partition("gitdir:")[2].strip())
                 if target.parent.name == "worktrees" and target.parent.parent.name == ".git":
                     return target.parent.parent.parent.name
                 return p.name
         except OSError:
             break
-    return path.name or "/"
+    return path.name or str(path)
 
 
 def clip(text, limit=1200):

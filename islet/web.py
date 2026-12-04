@@ -38,8 +38,13 @@ class Server(ThreadingHTTPServer):
     def server_bind(self):
         # Only packets that really arrive on this interface. Without it, a neighbour on
         # the LAN could reach the tunnel's address, where the app speaks plain HTTP.
-        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.iface.encode())
-        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if paths.WINDOWS:
+            # Windows already drops packets that arrive on another interface (its "strong host"
+            # model). There, SO_REUSEADDR would let another program take over the port.
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, self.iface.encode())
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.socket.bind(self.server_address)
         self.server_name, self.server_port = self.server_address
 

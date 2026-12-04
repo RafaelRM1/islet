@@ -2,27 +2,28 @@
 
 No account, tokens or agent settings of yours are used: each agent gets a throwaway home.
 Run: python3 tests/agents_e2e.py [claude] [codex]
+
+On Windows only Claude Code is driven: Codex needs a real terminal, which this test makes with a
+Linux pseudo-terminal. Set ISLET_CLAUDE if claude.exe is not on the PATH.
 """
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-TMP = Path(tempfile.mkdtemp(prefix="islet-e2e-", dir=f"/run/user/{os.getuid()}"))
-os.environ.update(ISLET_SOCKET=str(TMP / "s"), XDG_CONFIG_HOME=str(TMP / "cfg"), XDG_STATE_HOME=str(TMP / "state"), XDG_DATA_HOME=str(TMP / "data"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sandbox  # noqa: E402
+
+TMP = sandbox.create("islet-e2e-")
 from islet import hub as hubmod, install  # noqa: E402
 
-install.HOOK = ROOT / "islet/hooks/islet-hook.py"
+install.HOOK = sandbox.HOOK
 COMMAND = "touch made-by-agent && echo finished-{}"
 LOG = []
 
@@ -92,12 +93,17 @@ def wait_for(check, seconds=40):
 
 def run(hub, agent, argv, env, cwd, decision, keys=()):
     """Start the agent in a pseudo-terminal, answer its request from Islet, return what happened."""
+    screen = bytearray()
+    stop = threading.Event()
+    if sandbox.WINDOWS:
+        p = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        threading.Thread(target=lambda: [screen.extend(line) for line in p.stdout], daemon=True).start()
+        return watch(hub, agent, cwd, decision, screen, p.pid, lambda: (p.kill(), p.wait()))
+    import pty
     pid, fd = pty.fork()
     if pid == 0:
         os.chdir(cwd)
         os.execvpe(argv[0], argv, env)
-    screen = bytearray()
-    stop = threading.Event()
 
     def pump():
         while not stop.is_set():
@@ -115,6 +121,18 @@ def run(hub, agent, argv, env, cwd, decision, keys=()):
     for delay, key in keys:
         time.sleep(delay)
         os.write(fd, key)
+
+    def end():
+        stop.set()
+        try:
+            os.kill(pid, 15)
+        except ProcessLookupError:
+            pass
+        os.waitpid(pid, 0)
+    return watch(hub, agent, cwd, decision, screen, pid, end)
+
+
+def watch(hub, agent, cwd, decision, screen, pid, end):
     states = []
     hub.store.listeners.append(lambda: states.extend(s["state"] for s in hub.store.snapshot()["sessions"] if s["id"].startswith(agent) and (not states or states[-1] != s["state"])))
     r = wait_for(lambda: hub.store.snapshot()["requests"])
@@ -129,19 +147,14 @@ def run(hub, agent, argv, env, cwd, decision, keys=()):
     result["file_after"] = (cwd / "made-by-agent").exists()
     result["states"] = states
     result["pid"] = pid
-    stop.set()
-    try:
-        os.kill(pid, 15)
-    except ProcessLookupError:
-        pass
-    os.waitpid(pid, 0)
+    end()
     (TMP / f"{agent}.screen").write_bytes(screen)
     result["screen"] = bytes(screen[-1500:])
     return result
 
 
 def main():
-    which = sys.argv[1:] or ["claude", "codex"]
+    which = sys.argv[1:] or (["claude"] if sandbox.WINDOWS else ["claude", "codex"])
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
@@ -160,9 +173,9 @@ def main():
             if agent == "claude":
                 (home / "cfg").mkdir()
                 (home / "cfg/settings.json").write_text(json.dumps(install.with_hooks({}, "claude")))
-                env = {**base, "HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": "fake",
+                env = {**base, "HOME": str(home), "USERPROFILE": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": "fake",
                        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
-                argv, keys = [shutil.which("claude"), "-p", "make the file", "--permission-mode", "default"], ()
+                argv, keys = [os.environ.get("ISLET_CLAUDE") or shutil.which("claude"), "-p", "make the file", "--permission-mode", "default"], ()
             else:
                 (home / "codex").mkdir()
                 (home / "codex/hooks.json").write_text(json.dumps(install.with_hooks({}, "codex")))

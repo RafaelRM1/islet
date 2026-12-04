@@ -2,16 +2,29 @@
 // https://opencode.ai/docs/build/plugins/migrate-v1 ("Support V1 and V2 from one package"):
 // OpenCode 2.x calls setup(), OpenCode 1.18.29+ calls server().
 //
-// It reports session events to Islet's Unix socket and, when you answer a permission
+// It reports session events to Islet's Unix socket (a named pipe on Windows) and, when you answer a permission
 // request in Islet, replies through OpenCode's own permission API. If Islet is not
 // running, nothing happens and OpenCode's prompt works as usual.
+import fs from "node:fs"
 import net from "node:net"
+import os from "node:os"
+import path from "node:path"
 
-const SOCKET = process.env.ISLET_SOCKET || `/run/user/${process.getuid()}/islet/islet.sock`
+function socketPath() {
+  if (process.env.ISLET_SOCKET) return process.env.ISLET_SOCKET
+  if (process.platform !== "win32") return `/run/user/${process.getuid()}/islet/islet.sock`
+  // On Windows it is a named pipe with a new name at every start of Islet.
+  const local = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local")
+  try {
+    return fs.readFileSync(path.join(local, "Islet", "pipe"), "utf8").trim()
+  } catch {
+    return "\\\\.\\pipe\\islet-not-running"
+  }
+}
 
 function connect(event, wait) {
   const body = Buffer.from(JSON.stringify(event))
-  const conn = net.createConnection(SOCKET)
+  const conn = net.createConnection(socketPath())
   conn.on("error", () => {})
   conn.write(JSON.stringify({ agent: "opencode", wait, size: body.length }) + "\n")
   conn.write(body)

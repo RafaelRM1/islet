@@ -1,6 +1,6 @@
 """Generate a two-device WireGuard tunnel: this computer and one iPhone. No account, no relay.
 
-Only writes files under ~/.config/islet/wireguard. Turning the tunnel on needs root, so
+Only writes files in Islet's own settings folder. Turning the tunnel on needs root, so
 the commands for that are printed for you to run.
 """
 import base64
@@ -54,13 +54,22 @@ def run(endpoint):
     q.add_data(phone)
     print("1. Install the WireGuard app on the iPhone, tap +, Create from QR code, and scan this.\n   It contains a private key, so do not share a picture of it.\n")
     q.print_ascii(invert=True)
-    print(f"""2. Turn the tunnel on here:
+    if paths.WINDOWS:
+        steps = f"""Install WireGuard for Windows from https://www.wireguard.com/install, then run these in
+PowerShell as administrator:
 
-sudo apt install wireguard
+& "$env:ProgramFiles\\WireGuard\\wireguard.exe" /installtunnelservice "{pc_file}"
+New-NetFirewallRule -DisplayName 'Islet tunnel' -Direction Inbound -Action Allow -Protocol UDP -LocalPort {PORT}
+New-NetFirewallRule -DisplayName 'Islet phone' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8737 -InterfaceAlias islet"""
+    else:
+        steps = f"""sudo apt install wireguard
 sudo install -m 600 {pc_file} /etc/wireguard/islet.conf
 sudo systemctl enable --now wg-quick@islet
 sudo ufw allow {PORT}/udp
-sudo ufw allow in on islet to any port 8737 proto tcp
+sudo ufw allow in on islet to any port 8737 proto tcp"""
+    print(f"""2. Turn the tunnel on here:
+
+{steps}
 
 3. On the island choose iPhone, then Private tunnel (islet).
 

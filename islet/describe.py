@@ -5,6 +5,10 @@ Two rules: nothing from the tool input is left out, and nothing in it can hide.
 import json
 import unicodedata
 
+from . import paths
+
+IMAGES = {b"\x89PNG": "image/png", b"\xff\xd8\xff": "image/jpeg", b"RIFF": "image/webp"}  # covers worth showing
+SHELL_TOOLS = ("bash", "shell", "powershell")
 MAX_CHARS = 200_000  # beyond this, approval is only offered in the terminal
 
 
@@ -44,6 +48,7 @@ LABELS = {
 VERBS = {
     "bash": "Run a command",
     "shell": "Run a command",
+    "powershell": "Run a command",
     "write": "Write a file",
     "edit": "Edit a file",
     "multiedit": "Edit a file",
@@ -71,7 +76,7 @@ def describe(tool, data):
         data = {"input": data}
     note = data.get("description")
     # Only a shell tool's description is commentary; elsewhere it may be real input.
-    if tool.lower() not in ("bash", "shell", "apply_patch") or not isinstance(note, str):
+    if tool.lower() not in (*SHELL_TOOLS, "apply_patch") or not isinstance(note, str):
         note = None
     keys = [k for k in LABELS if k in data]
     keys += [k for k in data if k not in LABELS and not (k == "description" and note is not None)]
@@ -99,7 +104,7 @@ def describe(tool, data):
         "hidden": hidden,
         "tooLarge": too_large,
         # OpenCode may report only the matched pattern; never present that as the command.
-        "partial": tool.lower() in ("bash", "shell") and not data.get("command"),
+        "partial": tool.lower() in SHELL_TOOLS and not data.get("command"),
     }
 
 
@@ -111,12 +116,12 @@ def activity(tool, data):
         if isinstance(value, str) and value.strip():
             detail = value.strip().splitlines()[0]
             if key.endswith(("path", "Path")):
-                detail = detail.rsplit("/", 1)[-1]
+                detail = (detail.replace("\\", "/") if paths.WINDOWS else detail).rsplit("/", 1)[-1]
             break
     else:
         detail = ""
     low = tool.lower()
-    verb = {"bash": "Running", "shell": "Running", "write": "Writing", "edit": "Editing", "multiedit": "Editing",
+    verb = {"bash": "Running", "shell": "Running", "powershell": "Running", "write": "Writing", "edit": "Editing", "multiedit": "Editing",
             "apply_patch": "Applying a patch", "patch": "Applying a patch", "read": "Reading", "grep": "Searching", "glob": "Finding",
             "webfetch": "Opening", "websearch": "Searching the web for", "agent": "Subagent:", "task": "Subagent:"}.get(low)
     if low in ("apply_patch", "patch"):

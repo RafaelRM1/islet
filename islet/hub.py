@@ -5,14 +5,18 @@ import socket
 import threading
 import time
 
-from . import intake, network, paths
+from . import intake, link, network, paths
 from .config import Config
-from .media import Media
 from .pairing import Pairing
 from .store import Store
 from .system import System
 from .weather import Weather, find_city
 from .web import PhoneServer
+
+if paths.WINDOWS:
+    from .media_windows import Media
+else:
+    from .media import Media
 
 
 class Hub:
@@ -60,7 +64,7 @@ class Hub:
     def _watch_loop(self):
         ticks = 0
         while True:
-            self.store.prune(intake.alive)
+            self.store.prune(link.alive)
             self._check_interrupted()
             if ticks % 3 == 0:
                 self.sync_phone()
@@ -138,7 +142,7 @@ class Hub:
                     reason = f"Could not listen on {want['ip']}:{settings['port']} ({e.strerror or e})"
             info = {"mode": settings["mode"], "iface": settings["iface"], "reason": reason}
             if self.phone:
-                info.update(self.phone.info(), firewall=network.firewall_command(want, settings["port"]))
+                info.update(self.phone.info(), firewall=network.firewall_command(want, settings["port"]), firewallHint=network.FIREWALL_HINT)
             if info != self.phone_info:
                 self.phone_info = info
                 for fn in list(self.phone_listeners):
