@@ -20,19 +20,21 @@
       <div id="asks"></div>
       <div id="sessions"></div>
       <p id="empty" hidden>No agent sessions yet. Start Claude Code, Codex or OpenCode and it appears here.</p>
+      <div id="messages"></div>
       <div id="widgets">
         <div id="media" class="media" hidden></div>
         <div id="meters" class="meters"></div>
       </div>
     </div>
     <div id="phone-view" class="view" hidden></div>
+    <div id="chats-view" class="view" hidden></div>
     <form id="city-view" class="view" hidden>
       <label for="city">City for the weather</label>
       <div class="field"><input id="city" autocomplete="off" spellcheck="false" maxlength="80"><button class="solid">Save</button></div>
       <p class="hint">Forecasts come from Open-Meteo, which needs no account. It receives the city’s approximate coordinates. Leave this empty to turn weather off.</p>
       <p id="city-error" class="warn" role="alert"></p>
     </form>
-    <div id="foot"><button id="back" hidden>Back</button><button id="phone">iPhone</button><button id="quit">Quit Islet</button></div>
+    <div id="foot"><button id="back" hidden>Back</button><button id="phone">iPhone</button><button id="chats" hidden>Messages</button><button id="quit">Quit Islet</button></div>
   </div>
 </div>
 <script type="module" src="desktop.js"></script>

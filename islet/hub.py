@@ -15,8 +15,10 @@ from .web import PhoneServer
 
 if paths.WINDOWS:
     from .media_windows import Media
+    from .messages_windows import Messages
 else:
     from .media import Media
+    Messages = None
 
 
 class Hub:
@@ -25,6 +27,7 @@ class Hub:
         self.store = Store()
         self.intake = intake.Intake(self.store, self.config)
         self.system, self.media, self.weather = System(), Media(), Weather(self.config)
+        self.messages = Messages(self.config) if Messages else None
         self.pairing = Pairing()
         self.status = {}            # latest system/media/weather reading
         self.phone = None           # running PhoneServer
@@ -36,6 +39,8 @@ class Hub:
 
     def start(self):
         self.intake.start()
+        if self.messages:
+            self.messages.start()
         for target in (self._sample_loop, self._watch_loop):
             threading.Thread(target=target, daemon=True).start()
 

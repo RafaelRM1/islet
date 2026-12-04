@@ -1,6 +1,7 @@
 // Rendering shared by the island and the phone. Agent text only ever goes in as
 // textContent, so nothing an agent writes can become markup.
 export const AGENTS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" }
+export const CHATS = { whatsapp: "WhatsApp", discord: "Discord" }
 export const STATES = { working: "Working", waiting: "Waiting for you", permission: "Needs permission", finished: "Finished", error: "Error", idle: "Ready" }
 
 export function el(tag, props = {}, ...children) {
@@ -22,6 +23,8 @@ const SHAPES = {
   opencode: "M6 2H2.5v12H6M10 2h3.5v12H10",
   play: "M5 3l8 5-8 5z", pause: "M5 3v10M11 3v10", next: "M3 3l7 5-7 5zM12.5 3v10", previous: "M13 3L6 8l7 5zM3.5 3v10",
   note: "M6 12.5V3l7-1.5V11M6 12.5a2 2 0 11-4 0 2 2 0 014 0zM13 11a2 2 0 11-4 0 2 2 0 014 0z",
+  whatsapp: "M2 14l.9-3.2A6 6 0 115.3 13.200zM6 6.200c.2 2 1.800 3.600 3.800 3.800",
+  discord: "M2.500 9.500V8a5.500 5.500 0 0111 0v1.500M2.500 9h2v4h-2zM11.500 9h2v4h-2z",
   phone: "M5 1.5h6a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM7 12.5h2",
 }
 const SOLID = new Set(["play", "next", "previous"])
@@ -48,7 +51,7 @@ export function duration(seconds) {
   if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`
   return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}m`
 }
-const ago = (t) => (now() - t < 60 ? "just now" : `${duration(now() - t).replace(/ \d+s$/, "")} ago`)
+export const ago = (t) => (now() - t < 60 ? "just now" : `${duration(now() - t).replace(/ \d+s$/, "")} ago`)
 
 export function sessionTime(s) {
   if (s.turnStarted && !s.turnEnded) return duration(now() - s.turnStarted)
@@ -120,6 +123,14 @@ export function sessionRow(s, previous) {
   })
   return row
 }
+
+// ---------------------------------------------------------------- WhatsApp and Discord
+export const messageRow = (open) => (m) =>
+  el("button", { class: "session", "data-state": "idle", title: `Open ${CHATS[m.app]}`, onclick: () => open(m.app) },
+    el("span", { class: `mark ${m.app}` }, icon(m.app, 18)),
+    el("span", { class: "who" }, el("span", { class: "project", text: m.who }), el("span", { class: "agent", text: CHATS[m.app] })),
+    el("span", { class: "side" }, ticking(el("span", { class: "time num" }), () => ago(m.at))),
+    m.text && el("span", { class: "message", text: m.text }))
 
 // ---------------------------------------------------------------- permission card
 const ARM_DELAY = 700 // a card that pops up under a moving finger or cursor must not take that click

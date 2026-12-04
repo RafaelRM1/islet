@@ -134,6 +134,8 @@ working until Claude Code reports that it is idle, about a minute later.
 - Sessions live in memory only. `~/.local/state/islet/decisions.log`
   (`%LOCALAPPDATA%\Islet\state` on Windows) records who allowed or denied which tool, without the
   command.
+- On Windows, WhatsApp and Discord messages appear only after you turn them on. They come from the
+  notifications already on the computer, stay in memory and never go to the phone.
 - The only internet request Islet makes is the weather, and only after you set a city. It goes to
   [Open-Meteo](https://open-meteo.com) with the city's coordinates rounded to about 1 km.
 - Programs running as your user, including an agent you let run freely, could tamper with Islet's
@@ -170,6 +172,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Hooks | Unix socket (`link_unix.py`) | Named pipe (`link_windows.py`) |
 | Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
+| WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`) |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 
 Everything else is shared.

@@ -20,6 +20,8 @@ class Bridge:
         hub.store.listeners.append(lambda: self.push("agents"))
         hub.status_listeners.append(lambda: self.push("status"))
         hub.phone_listeners.append(lambda: self.push("phone"))
+        if hub.messages:
+            hub.messages.listeners.append(lambda: self.push("messages"))
 
     def page(self, name):
         """(type, bytes) of something the page may load, or None."""
@@ -36,7 +38,7 @@ class Bridge:
     def _push(self, kind):
         self.queued.discard(kind)
         if self.ready:
-            data = self.hub.agents() if kind == "agents" else self.hub.status if kind == "status" else self._phone()
+            data = {"agents": self.hub.agents, "status": lambda: self.hub.status, "phone": self._phone, "messages": lambda: self.hub.messages.state}[kind]()
             self._call(kind, data)
 
     def _call(self, name, *args):
@@ -61,7 +63,7 @@ class Bridge:
         op, hub = m["op"], self.hub
         if op == "ready":
             self.ready = True
-            for kind in ("agents", "status", "phone"):
+            for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else [])):
                 self.push(kind)
         elif op == "shape":
             self._shape(m["rect"])
@@ -75,6 +77,12 @@ class Bridge:
             self._call("reply", m["reply"], hub.decide(m["id"], m["decision"], "island"))
         elif op == "quit":
             self._quit()
+        elif op == "messages.open":
+            hub.messages.open(m["app"])
+        elif op == "messages.turn":
+            hub.messages.turn(m["on"])
+        elif op == "messages.settings":
+            hub.messages.open_settings()
         elif op == "phone.look":
             self.push("phone")
         elif op == "phone.code":

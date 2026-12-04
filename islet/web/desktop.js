@@ -1,4 +1,4 @@
-import { AGENTS, STATES, askCard, duration, el, icon, keyed, now, renderMedia, renderMeters, sessionRow, sessionTime, syncClock, tick, weatherText } from "./core.js"
+import { AGENTS, CHATS, STATES, askCard, duration, el, icon, keyed, messageRow, now, renderMedia, renderMeters, sessionRow, sessionTime, syncClock, tick, weatherText } from "./core.js"
 
 const $ = (id) => document.getElementById(id)
 const app = window.webkit?.messageHandlers?.islet ?? window.chrome.webview // WebKitGTK on Linux, WebView2 on Windows
@@ -8,6 +8,9 @@ const island = $("island")
 let agents = { sessions: [], requests: [] }
 let status = {}
 let phone = null
+let messages = null // stays null where the system has no such thing
+let heard = null // ids of messages already announced
+let news = null // {message, from, until}: the message the pill shows for a moment
 let open = false
 let view = "home"
 let seen = new Set() // requests that already opened the island once
@@ -45,6 +48,19 @@ window.islet = {
     phone = data
     if (view === "phone") renderPhone()
   },
+  messages(data) {
+    messages = data
+    if (data.ready) {
+      // Those already there when this was turned on are not news.
+      const fresh = heard && !data.quiet ? data.items.filter((m) => !heard.has(m.id)) : []
+      heard = new Set(data.items.map((m) => m.id))
+      if (fresh.length) news = { message: fresh[0], from: now(), until: now() + 8 }
+    } else if (!data.on) heard = null
+    // Read or dismissed elsewhere: stop showing it.
+    if (news && !data.items.some((m) => m.id === news.message.id)) news = null
+    if (view === "chats") renderChats()
+    render()
+  },
   reply(id, value) {
     replies.get(id)?.(value)
     replies.delete(id)
@@ -64,7 +80,15 @@ function setOpen(value) {
   post("watch", { on: open })
   render()
 }
-$("pill").addEventListener("click", () => setOpen(true))
+const openChat = (app) => post("messages.open", { app })
+$("pill").addEventListener("click", () => {
+  const shown = currentNews()
+  // A message that appeared just as you clicked was not what you were aiming at.
+  if (!shown || now() - shown.from < 0.5) return setOpen(true)
+  news = null
+  openChat(shown.message.app)
+  render()
+})
 island.addEventListener("mouseenter", () => {
   hovering = true
   clearTimeout(leaveTimer)
@@ -87,6 +111,7 @@ function show(next) {
     renderPhone()
     post("phone.look")
   }
+  if (view === "chats") renderChats()
   if (view === "city") {
     $("city").value = status.weather?.city ?? ""
     $("city-error").textContent = ""
@@ -94,6 +119,7 @@ function show(next) {
   }
 }
 $("phone").addEventListener("click", () => show("phone"))
+$("chats").addEventListener("click", () => show("chats"))
 $("weather").addEventListener("click", () => show("city"))
 $("back").addEventListener("click", () => show("home"))
 $("quit").addEventListener("click", () => post("quit"))
@@ -114,7 +140,25 @@ function headline() {
   return pick("permission") || (recent && now() < recent.until && live.find((s) => s.id === recent.id)) || pick("waiting") || pick("error") || pick("working") || null
 }
 
+// A request from an agent outranks a message.
+const currentNews = () => (news && now() < news.until && headline()?.state !== "permission" ? news : null)
+
 function renderPill() {
+  const shown = currentNews()
+  if (shown) {
+    const m = shown.message
+    const pill = $("pill")
+    if (pill.key !== m.id) {
+      pill.key = m.id
+      pill.dataset.state = "idle"
+      pill.classList.remove("bare")
+      $("pill-left").replaceChildren(el("span", { class: m.app }, icon(m.app, 17)))
+      $("pill-text").replaceChildren(m.who, el("span", { class: "sub", text: `  ${m.text}` }))
+      $("pill-right").textContent = ""
+      pill.setAttribute("aria-label", `${CHATS[m.app]}, ${m.who}: ${m.text}. Open ${CHATS[m.app]}`)
+    }
+    return 400
+  }
   const s = headline()
   const live = agents.sessions.filter((x) => !x.ended)
   const others = live.filter((x) => x !== s).slice(0, 4)
@@ -150,12 +194,15 @@ function render() {
     $("weather").textContent = !w ? "Set up weather" : w.temp === null ? weatherText(w) : `${w.city} ${weatherText(w)}, ${w.high}° / ${w.low}°`
     $("home").hidden = view !== "home"
     $("phone-view").hidden = view !== "phone"
+    $("chats-view").hidden = view !== "chats"
     $("city-view").hidden = view !== "city"
     $("back").hidden = view === "home"
     $("phone").hidden = $("quit").hidden = view !== "home"
+    $("chats").hidden = view !== "home" || !messages
     if (view === "home") {
       keyed($("asks"), agents.requests, (r) => askCard(r, decide))
       keyed($("sessions"), agents.sessions, sessionRow)
+      keyed($("messages"), messages?.items ?? [], messageRow(openChat))
       $("empty").hidden = agents.sessions.length > 0
       renderMeters($("meters"), status.system)
       renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`)
@@ -184,6 +231,21 @@ new ResizeObserver(() => {
     post("shape", { rect: next.split(",").map(Number) })
   }
 }).observe(island)
+
+// ---------------------------------------------------------------- WhatsApp and Discord settings
+function renderChats() {
+  const on = messages.on
+  $("chats-view").replaceChildren(
+    el("h2", { text: "WhatsApp and Discord messages" }),
+    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp and Discord apps on this computer, read from their Windows notifications. Click one to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
+    el("p", { class: "hint", text: "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
+    ...(on && !messages.allowed
+      ? [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),
+        el("div", {}, el("button", { class: "soft", text: "Open Windows settings", onclick: () => post("messages.settings") }))]
+      : []),
+    el("div", {}, el("button", { class: "soft", text: on ? "Turn off messages" : "Turn on messages", onclick: () => post("messages.turn", { on: !on }) })),
+  )
+}
 
 // ---------------------------------------------------------------- iPhone settings
 function qr(rows) {

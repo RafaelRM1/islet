@@ -431,6 +431,25 @@ class Windows(unittest.TestCase):
             self.assertEqual(changed_path(after, "C:\\islet\\", True), after)
             self.assertEqual(changed_path(after, r"C:\Islet", False), before)
 
+    def test_messages_keep_only_the_two_apps(self):
+        from islet import messages_windows as mw
+        m = mw.Messages(mock.Mock())
+        self.assertFalse(hubmod.Hub().config.get("messages")["on"], "off until the user turns it on")
+        rows = [(1, "com.squirrel.Discord.Discord", ["Bia (#geral)", "oi\n\u202etudo\u0007 bem? \U0001f469\u200d\U0001f4bb"], 100.0),
+                (2, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", ["Ana", "x" * 900], 200.0),
+                (3, "Microsoft.Outlook", ["Bank", "secret"], 300.0), (4, "com.squirrel.Discord.Discord", ["", " "], 400.0)]
+        with mock.patch.object(m, "_fetch", lambda: rows):
+            state = m._read()
+        self.assertEqual([(i["app"], i["who"]) for i in state["items"]], [("whatsapp", "Ana"), ("discord", "Bia (#geral)")])
+        self.assertEqual(state["items"][1]["text"], "oi tudo bem? \U0001f469\u200d\U0001f4bb")
+        self.assertEqual(len(state["items"][0]["text"]), 301)
+        with mock.patch.object(m, "_fetch", lambda: None):
+            self.assertEqual((m._read()["allowed"], m._read()["items"]), (False, []))
+        with mock.patch.object(mw.os, "startfile") as start:
+            m.open("discord")
+            m.open("..\\evil")
+            start.assert_called_once_with(r"shell:AppsFolder\com.squirrel.Discord.Discord")
+
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual((claude["command"], claude["args"]), (str(install.HOOK), ["claude"]))

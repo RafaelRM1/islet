@@ -93,6 +93,41 @@ def ask(command):
 BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; return b.map(x => [x.textContent, x.disabled])"
 
 
+def check_messages():
+    from islet import messages_windows
+    rows, opened = [(1, "com.squirrel.Discord.Discord", ["Old", "from before"], time.time() - 60)], []
+    messages_windows.quiet = lambda: False
+    hub.messages._fetch = lambda: list(rows)
+    hub.messages.open = opened.append
+    pill = "return document.getElementById('pill-text').textContent"
+    hub.messages.turn(True)
+    time.sleep(1.5)
+    check("messages from before are not announced", "Old" not in js(pill), js(pill))
+    rows.append((2, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", ["Ana", "Almoço hoje? <b>oi</b>"], time.time()))
+    time.sleep(2)
+    check("a new message shows in the pill", js(pill) == "Ana  Almoço hoje? <b>oi</b>", js(pill))
+    check("a message does not take the keyboard", island._u.GetForegroundWindow() != win.hwnd)
+    shot("message")
+    js("document.getElementById('pill').click()")
+    time.sleep(0.3)
+    check("clicking it opens the app", opened == ["whatsapp"] and js("return document.getElementById('island').dataset.mode") == "compact", opened)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.6)
+    check("recent messages are listed", js("return document.querySelectorAll('#messages .session').length") == 2)
+    shot("messages")
+    rows.clear()
+    time.sleep(1.5)
+    check("read messages disappear", js("return document.querySelectorAll('#messages .session').length") == 0)
+    js("document.getElementById('chats').click()")
+    time.sleep(0.4)
+    shot("messages-settings")
+    js("document.querySelector('#chats-view .soft').click()")
+    time.sleep(0.8)
+    check("messages turn off", hub.config.get("messages") == {"on": False} and "Turn on" in js("return document.getElementById('chats-view').textContent"))
+    js("document.getElementById('back').click()")
+    time.sleep(0.3)
+
+
 def script():
     time.sleep(2)
     check("starts as a small pill", shapes and shapes[-1][3] == 38 and shapes[-1][2] < 100, shapes[-1:])
@@ -129,6 +164,8 @@ def script():
     js("document.querySelector('.ask .deny').click()")
     t.join(3)
     check("Deny reaches the agent", b'"deny"' in out.get("reply", b""), out)
+    if sandbox.WINDOWS:
+        check_messages()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     js("document.getElementById('phone').click()")

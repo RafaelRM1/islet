@@ -7,6 +7,7 @@ from . import paths
 DEFAULTS = {
     "weather": None,  # {"name", "lat", "lon", "unit"} once the user picks a city
     "phone": {"mode": "off", "iface": None, "network": None, "port": 8737},
+    "messages": {"on": False},  # WhatsApp and Discord notifications on the island (Windows)
     # How long a permission request may wait for an answer here before it is handed
     # back to the agent's own prompt. Codex shows no prompt of its own meanwhile.
     "hold_seconds": {"claude": 21600, "codex": 1800, "opencode": 21600},

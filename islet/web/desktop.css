@@ -26,13 +26,15 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #weather:hover, #foot button:hover { color: var(--text); }
 #home { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: hidden; }
 #asks { display: flex; flex-direction: column; gap: 8px; overflow: auto; flex: none; max-height: 430px; }
-#asks:empty, #sessions:empty { display: none; }
+#asks:empty, #sessions:empty, #messages:empty { display: none; }
 #asks .body { max-height: 230px; }
 #sessions { overflow: auto; min-height: 56px; flex: 0 1 auto; }
+#messages { overflow: auto; max-height: 176px; flex: none; border-top: 1px solid var(--line); padding-top: 8px; }
+#messages .message { -webkit-line-clamp: 1; }
 #empty { color: var(--dim); padding: 14px 12px; }
 #widgets { border-top: 1px solid var(--line); padding: 12px 12px 2px; display: flex; flex-direction: column; gap: 12px; flex: none; }
 /* A request needs the room more than the music does. */
-#asks:not(:empty) ~ #widgets .media { display: none; }
+#asks:not(:empty) ~ #widgets .media, #asks:not(:empty) ~ #messages { display: none; }
 #foot { display: flex; gap: 14px; padding: 0 12px; color: var(--dim); font-size: 12.5px; }
 #foot #quit { margin-left: auto; }
 .view { padding: 8px 12px; overflow: auto; display: flex; flex-direction: column; gap: 12px; user-select: text; -webkit-user-select: text; }

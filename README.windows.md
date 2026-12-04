@@ -90,6 +90,22 @@ Nesse caso, fale com o suporte.
 
 Se o Islet estiver fechado, os agentes funcionam como se ele não existisse.
 
+## Mensagens do WhatsApp e do Discord
+
+A ilha pode mostrar as mensagens novas dos aplicativos WhatsApp e Discord instalados no computador.
+Vem desligado. Para ligar, abra a ilha, clique em **Messages** e em **Turn on messages**.
+
+- A mensagem aparece na ilha por 8 segundos, com o nome e o começo do texto. Um clique abre o aplicativo,
+  mas não direto na conversa.
+- Com a ilha aberta, as recentes ficam numa lista. Elas somem quando você as lê ou limpa no Windows.
+- Nada aparece em tela cheia, em apresentação ou no Não perturbe. Conversas silenciadas também não.
+- Não dá para responder nem atender chamadas pela ilha: o Windows não oferece isso a outros programas.
+- O Islet lê só as notificações desses dois aplicativos, não grava nada e não as envia ao iPhone. Quem
+  olhar sua tela consegue ler as mensagens.
+
+Se nada aparecer, confira em **Configurações** do Windows se as notificações do aplicativo estão
+ligadas e, em **Privacidade e segurança**, **Notificações**, se os aplicativos podem acessá-las.
+
 ## Atualizar
 
 Rode o `IsletSetup.exe` novo por cima. Ele fecha a ilha sozinho e mantém suas configurações. Depois,
