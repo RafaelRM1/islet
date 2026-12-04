@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from . import link, network, paths
@@ -214,6 +215,16 @@ def copy_app(args):
         paths.write_private(AUTOSTART, desktop_entry(), 0o644)
 
 
+def remove_data():
+    """The web view's processes hold its files for a moment after the island closes."""
+    for _ in range(40):
+        shutil.rmtree(paths.BASE, ignore_errors=True)
+        if not paths.BASE.exists():
+            return
+        time.sleep(0.5)
+    print(f"Some files are still in use. You can delete this folder yourself: {paths.BASE}")
+
+
 def uninstall(args):
     print("This disconnects the agents and removes the app, its settings and paired phones.")
     if not args.yes and input("Continue? [y/N] ").strip().lower() not in ("y", "yes"):
@@ -229,7 +240,7 @@ def uninstall(args):
     if paths.WINDOWS:
         windows.autostart(None)
         windows.user_path(APP, False)
-        shutil.rmtree(paths.BASE, ignore_errors=True)
+        remove_data()
         print("Disconnected. The program itself is removed under Settings, Apps, Installed apps.")
         return 0
     for path in (AUTOSTART, APPLICATIONS, BIN):

@@ -7,6 +7,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -284,7 +285,10 @@ class Live(unittest.TestCase):
     def test_typing_in_the_agent_releases_the_wait(self):
         p = self.listen("typed")
         until(lambda: self.session("typed").get("canReply"))
-        self.hook(session_id="typed", hook_event_name="UserPromptSubmit", prompt="x").communicate()
+        typed = self.hook(session_id="typed", hook_event_name="UserPromptSubmit", prompt="x")
+        self.assertEqual(typed.wait(5), 0)
+        typed.stdout.close()
+        typed.stderr.close()
         self.assertEqual((p.wait(5), p.stdout.read(), p.stderr.read()), (0, b"", b""))
         p = self.listen("typed")
         until(lambda: self.session("typed").get("canReply"))
@@ -485,7 +489,7 @@ class Windows(unittest.TestCase):
 
     def test_path_is_changed_and_restored(self):
         from islet.windows import changed_path
-        for before in ("", r"C:\a;%USERPROFILE%\b", r"C:\a;;C:\b"):
+        for before in ("", r"C:\a;%USERPROFILE%\b", r"C:\a;;C:\b", "C:\\a;", "C:\\a;;"):
             after = changed_path(before, r"C:\Islet", True)
             self.assertEqual(changed_path(after, "C:\\islet\\", True), after)
             self.assertEqual(changed_path(after, r"C:\Islet", False), before)
@@ -544,6 +548,16 @@ class Windows(unittest.TestCase):
         self.assertIsNone(apps.choose_previous(stack[:2], 1))
         self.assertIsNone(apps.icon("Not.Installed_0000000000000!App"))
         self.assertTrue(apps.png(1, 1, b"\1\2\3\4").startswith(b"\x89PNG"))
+
+    def test_uninstall_waits_for_files_in_use(self):
+        from islet import paths
+        base = TMP / "in-use"
+        base.mkdir()
+        held = open(base / "lock", "w")
+        threading.Timer(1.2, held.close).start()
+        with mock.patch.object(paths, "BASE", base):
+            install.remove_data()
+        self.assertFalse(base.exists())
 
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]

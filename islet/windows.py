@@ -64,7 +64,9 @@ def changed_path(value, folder, present):
         return ";".join(p for p in parts if not same(p))
     if any(same(p) for p in parts):
         return value
-    return f"{value.rstrip(';')};{folder}" if value else str(folder)
+    if value.endswith(";"):
+        return f"{value}{folder};"  # so that taking it out again leaves the text exactly as it was
+    return f"{value};{folder}" if value else str(folder)
 
 
 def user_path(folder, present):

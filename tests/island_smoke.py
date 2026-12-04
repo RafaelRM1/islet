@@ -222,7 +222,11 @@ def check_claude():
 
 
 def script():
-    time.sleep(2)
+    for _ in range(40):  # slow machines are still drawing the first animation
+        time.sleep(0.25)
+        if shapes and shapes[-1][2] < 100:
+            break
+    time.sleep(0.5)
     check("starts as a small pill", shapes and shapes[-1][3] == 38 and shapes[-1][2] < 100, shapes[-1:])
     demo.hook("claude", "d1", "UserPromptSubmit", "/home/demo/api-server", prompt="Run the tests")
     demo.hook("claude", "d1", "PreToolUse", "/home/demo/api-server", tool_name="Bash", tool_input={"command": "npm test"})

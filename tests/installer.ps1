@@ -51,5 +51,6 @@ Test-That "Claude Code's settings are as before" ($after -eq ($mine | ConvertFro
 Test-That "Codex and OpenCode are clean" (-not (Test-Path $codex) -and -not (Test-Path $opencode))
 Test-That "PATH is as before" ((Get-UserPath) -eq $path)
 Test-That "no longer starts at login" (-not (Get-Startup))
-Test-That "menu entry and Islet's own data are gone" (-not (Test-Path $menu) -and -not (Test-Path "$env:LOCALAPPDATA\Islet"))
+Test-That "menu entry is gone" (Wait-Until { -not (Test-Path $menu) } 10)
+Test-That "Islet's own data is gone" (-not (Test-Path "$env:LOCALAPPDATA\Islet"))
 exit $script:failed
