@@ -9,6 +9,7 @@ let agents = { sessions: [], requests: [] }
 let status = {}
 let phone = null
 let messages = null // stays null where the system has no such thing
+let gemini = null // the conversation, likewise
 let heard = null // ids of messages already announced
 let news = null // {message, from, until}: the message the pill shows for a moment
 let open = false
@@ -41,6 +42,7 @@ window.islet = {
       setOpen(true)
     } else if (!data.requests.length && !hovering && view === "home") setOpen(false)
     if (view === "talk") updateTalk()
+    if (view === "gemini") updateGemini()
     render()
   },
   status(data) {
@@ -58,8 +60,21 @@ window.islet = {
     const button = (label, inside, op, data) => el("button", { "aria-label": label, onclick: () => (post(op, data), setOpen(false)) }, inside)
     $("apps").replaceChildren(
       button("Go back to the last app", icon("back", 22), "app.back"),
-      ...names.map((name) => button(`Open ${CHATS[name] ?? AGENTS[name]}`, el("img", { src: `app-${name}`, alt: "", draggable: "false" }), "app.open", { name })))
+      ...names.map((name) => {
+        const image = el("img", { src: `app-${name}`, alt: "", draggable: "false" })
+        if (name === "gemini") return el("button", { "aria-label": "Talk to Gemini", onclick: openGemini }, image)
+        return button(`Open ${CHATS[name] ?? AGENTS[name] ?? "Duolingo"}`, image, "app.open", { name })
+      }))
     $("apps").hidden = false
+  },
+  gemini(data) {
+    const before = gemini
+    gemini = data
+    const last = data.turns.at(-1)
+    if (before?.busy && !data.busy && last?.from === "gemini" && !(open && view === "gemini") && !messages?.quiet)
+      news = { message: { id: `gemini-${data.turns.length}-${now()}`, app: "gemini", who: "Gemini", text: last.text, local: true }, from: now(), until: now() + 8 }
+    if (view === "gemini") updateGemini(before)
+    render()
   },
   messages(data) {
     messages = data
@@ -70,7 +85,7 @@ window.islet = {
       if (fresh.length) news = { message: fresh[0], from: now(), until: now() + 8 }
     } else if (!data.on) heard = null
     // Read or dismissed elsewhere: stop showing it.
-    if (news && !data.items.some((m) => m.id === news.message.id)) news = null
+    if (news && !news.message.local && !data.items.some((m) => m.id === news.message.id)) news = null
     if (view === "chats") renderChats()
     render()
   },
@@ -98,7 +113,7 @@ $("pill").addEventListener("click", () => {
   // A message that appeared just as you clicked was not what you were aiming at.
   if (shown && now() - shown.from >= 0.5) {
     news = null
-    return talk({ message: shown.message })
+    return shown.message.local ? openGemini() : talk({ message: shown.message })
   }
   const s = headline()
   if (!shown && s && !agents.requests.length && (s.canReply || s.message) && ["finished", "waiting", "error"].includes(s.state)) return talk({ session: s })
@@ -120,7 +135,7 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && (view === "hom
 
 function show(next) {
   view = next
-  post("focus", { on: view === "city" || view === "talk" })
+  post("focus", { on: ["city", "talk", "gemini"].includes(view) })
   render()
   if (view === "phone") {
     renderPhone()
@@ -213,6 +228,7 @@ function render() {
     $("phone-view").hidden = view !== "phone"
     $("chats-view").hidden = view !== "chats"
     $("talk-view").hidden = view !== "talk"
+    $("gemini-view").hidden = view !== "gemini"
     $("city-view").hidden = view !== "city"
     $("back").hidden = view === "home"
     $("phone").hidden = $("quit").hidden = view !== "home"
@@ -253,7 +269,7 @@ new ResizeObserver(() => {
 // ---------------------------------------------------------------- one message or session, and your reply
 let talking = null // {key, message | session id, parts}
 const drafts = new Map()
-const drafting = () => view === "talk" && Boolean(talking?.box?.value.trim())
+const drafting = () => Boolean((view === "talk" && talking?.box?.value.trim()) || (view === "gemini" && (gemini?.busy || talkingTo?.box.value.trim())))
 
 function talk({ message, session }) {
   const key = message ? `m:${message.id}` : `s:${session.id}`
@@ -354,14 +370,103 @@ $("talk-view").addEventListener("submit", async (e) => {
 })
 
 // Going to another window puts the island away, unless something is half written.
-window.addEventListener("blur", () => setTimeout(() => view === "talk" && !document.hasFocus() && !hovering && !drafting() && !talking.busy && setOpen(false), 150))
+window.addEventListener("blur", () => setTimeout(() => ((view === "talk" && !talking.busy) || (view === "gemini" && gemini?.key)) && !document.hasFocus() && !hovering && !drafting() && setOpen(false), 150))
+
+// ---------------------------------------------------------------- Gemini
+let talkingTo = null // the parts of the page that change while it is open
+let unsent = ""
+
+function openGemini() {
+  if (!gemini) return
+  show("gemini")
+  setOpen(true)
+  renderGemini()
+}
+
+function renderGemini() {
+  const waiting = el("button", { class: "soft", type: "button", text: "An agent needs your permission. Show it", hidden: true, onclick: () => show("home") })
+  const status = el("p", { class: "warn", role: "status" })
+  const box = gemini.key
+    ? el("textarea", { "aria-label": "Message to Gemini", placeholder: "Ask Gemini", maxlength: "20000" })
+    : el("input", { type: "password", "aria-label": "Gemini API key", placeholder: "Paste your key here", autocomplete: "off", spellcheck: "false", maxlength: "300" })
+  const send = el("button", { class: "solid", text: gemini.key ? "Send" : "Save key" })
+  const turns = el("div", { class: "turns", "aria-live": "polite" })
+  const actions = [
+    gemini.key && el("button", { class: "soft", type: "button", text: "New chat", onclick: () => post("gemini.new") }),
+    el("button", { class: "soft", type: "button", text: "Open Gemini", onclick: () => (post("app.open", { name: "gemini" }), setOpen(false)) }),
+  ].filter(Boolean)
+  const top = el("div", { class: "talk-top" }, el("span", { class: "gemini" }, icon("gemini", 18)),
+    el("div", {}, el("h2", { text: "Gemini" }), el("div", { class: "from", text: "Separate from the conversations in the Gemini app" })), el("div", { class: "actions" }, ...actions))
+  talkingTo = { key: gemini.key, waiting, status, box, send, turns, saving: false }
+  if (gemini.key) {
+    box.value = unsent
+    $("gemini-view").replaceChildren(top, turns, el("div", { class: "field" }, box, send), status, waiting,
+      el("p", { class: "hint" }, "Google receives what you write here. ", el("button", { type: "button", class: "link", text: "Remove my key", onclick: () => post("gemini.forget") })))
+  } else {
+    $("gemini-view").replaceChildren(top,
+      el("p", { class: "hint", text: "To talk to Gemini here, Islet needs an API key of yours. Creating one at Google AI Studio is free, and you must be 18 or older. The key stays encrypted on this computer." }),
+      el("p", { class: "warn", text: "On Google's free plan, what you write and the answers may be used to improve its products, and people may read them. Do not send anything private." }),
+      el("div", {}, el("button", { class: "soft", type: "button", text: "Create a key in the browser", onclick: () => post("gemini.page") })),
+      el("div", { class: "field" }, box, send), status, waiting)
+  }
+  box.addEventListener("input", () => {
+    if (gemini.key) unsent = box.value
+    updateGemini()
+  })
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return
+    e.preventDefault()
+    if (!send.disabled) $("gemini-view").requestSubmit()
+  })
+  updateGemini()
+  setTimeout(() => talkingTo?.box === box && box.focus(), 80)
+}
+
+function updateGemini(before) {
+  const t = talkingTo
+  if (!t || t.key !== gemini.key) return renderGemini() // a key was saved or removed
+  t.waiting.hidden = !agents.requests.length
+  const shown = JSON.stringify([gemini.turns, gemini.busy])
+  if (t.shown !== shown) {
+    t.shown = shown
+    t.turns.replaceChildren(...gemini.turns.map((turn) => el("div", { class: turn.from === "you" ? "you" : "", text: turn.text })), ...(gemini.busy ? [el("div", { class: "busy", text: "Thinking…" })] : []))
+    t.turns.scrollTop = t.turns.scrollHeight
+  }
+  if (before) {
+    t.status.textContent = gemini.error ?? ""
+    // It did not go through: put the text back, unless something new is being written.
+    if (before.busy && gemini.error && !t.box.value) t.box.value = unsent = before.turns.at(-1)?.text ?? ""
+  }
+  t.send.disabled = gemini.busy || t.saving || !t.box.value.trim()
+}
+
+$("gemini-view").addEventListener("submit", async (e) => {
+  e.preventDefault()
+  const t = talkingTo
+  const text = t.box.value.trim()
+  if (!text || gemini.busy || t.saving) return
+  t.status.textContent = ""
+  if (t.key) {
+    post("gemini.ask", { text })
+    t.box.value = unsent = ""
+    return updateGemini()
+  }
+  t.saving = true
+  updateGemini()
+  const problem = await ask("gemini.key", { key: text })
+  t.saving = false
+  if (problem) {
+    t.status.textContent = problem
+    updateGemini()
+  }
+})
 
 // ---------------------------------------------------------------- WhatsApp and Discord settings
 function renderChats() {
   const on = messages.on
   $("chats-view").replaceChildren(
-    el("h2", { text: "WhatsApp and Discord messages" }),
-    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp and Discord apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
+    el("h2", { text: "Messages from your apps" }),
+    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp, Discord and Gemini apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
     el("p", { class: "hint", text: "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
     ...(on && !messages.allowed
       ? [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),

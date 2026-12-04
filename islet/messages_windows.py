@@ -1,7 +1,7 @@
-"""WhatsApp and Discord messages, read from the notifications Windows already shows.
+"""WhatsApp, Discord and Gemini messages, read from the notifications Windows already shows.
 
 Off until the user turns it on. Nothing is stored, sent to the phone or fetched from either
-service, and only these two apps' notifications are kept. A reply goes out through the
+service, and only these apps' notifications are kept. A reply goes out through the
 notification's own reply box, so only where the app offers one: WhatsApp does, Discord does not.
 """
 import ctypes
@@ -16,7 +16,7 @@ from winrt.windows.ui.notifications.management import UserNotificationListener, 
 from . import toast_windows as toast
 
 # Start of the app's Windows id -> our name for it
-APPS = {"5319275a.whatsappdesktop_": "whatsapp", "com.squirrel.discord.": "discord"}
+APPS = {"5319275a.whatsappdesktop_": "whatsapp", "com.squirrel.discord.": "discord", "com.google.gemini.windows": "gemini"}
 KEEP = 20
 REMEMBER = 3600  # seconds a message can still be answered after its notification is gone
 MAX_REPLY = 4000
@@ -96,7 +96,7 @@ class Messages:
 
     @staticmethod
     def _fetch():
-        """[(id, app id, texts, time)] of these two apps' notifications, or None without permission."""
+        """[(id, app id, texts, time)] of these apps' notifications, or None without permission."""
         listener = UserNotificationListener.current
         if listener.get_access_status() != Access.ALLOWED:
             return None

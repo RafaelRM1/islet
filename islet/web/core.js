@@ -1,7 +1,7 @@
 // Rendering shared by the island and the phone. Agent text only ever goes in as
 // textContent, so nothing an agent writes can become markup.
 export const AGENTS = { claude: "Claude Code", codex: "Codex", opencode: "OpenCode" }
-export const CHATS = { whatsapp: "WhatsApp", discord: "Discord" }
+export const CHATS = { whatsapp: "WhatsApp", discord: "Discord", gemini: "Gemini" }
 export const STATES = { working: "Working", waiting: "Waiting for you", permission: "Needs permission", finished: "Finished", error: "Error", idle: "Ready" }
 
 export function el(tag, props = {}, ...children) {
@@ -25,6 +25,7 @@ const SHAPES = {
   note: "M6 12.5V3l7-1.5V11M6 12.5a2 2 0 11-4 0 2 2 0 014 0zM13 11a2 2 0 11-4 0 2 2 0 014 0z",
   whatsapp: "M2 14l.9-3.2A6 6 0 115.3 13.200zM6 6.200c.2 2 1.800 3.600 3.800 3.800",
   discord: "M2.500 9.500V8a5.500 5.500 0 0111 0v1.500M2.500 9h2v4h-2zM11.500 9h2v4h-2z",
+  gemini: "M8 1.500c.4 3.700 2.800 6.100 6.500 6.500-3.700.4-6.100 2.800-6.500 6.500-.4-3.700-2.800-6.100-6.500-6.500 3.700-.4 6.100-2.800 6.500-6.500z",
   back: "M6.500 3.500L2.500 7.500l4 4M2.500 7.500h7a4 4 0 010 8",
   phone: "M5 1.5h6a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM7 12.5h2",
 }

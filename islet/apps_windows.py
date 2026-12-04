@@ -1,4 +1,4 @@
-"""The row of app icons on the island: go back to the last app, or open Claude, WhatsApp or Discord.
+"""The row of app icons on the island: go back to the last app, or open one of these.
 
 The icons are the ones Windows shows for the installed apps, so no logo is shipped with Islet
 and an app that is not installed has no button.
@@ -10,7 +10,9 @@ import uuid
 import zlib
 from ctypes import wintypes as w
 
-APPS = {"claude": "Claude_pzs8sxrjxfjjc!Claude", "whatsapp": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "discord": "com.squirrel.Discord.Discord"}
+# In the order they appear. The Gemini button opens a conversation on the island; the others open the app.
+APPS = {"claude": "Claude_pzs8sxrjxfjjc!Claude", "gemini": "com.google.gemini.windows", "whatsapp": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
+        "discord": "com.squirrel.Discord.Discord", "duolingo": "D5EA27B7.Duolingo-LearnLanguagesforFree_yx6k7tf7xvsea!App"}
 IMAGE_FACTORY = "bcc18b79-ba16-442f-80c4-8a59c30c463b"  # IShellItemImageFactory
 ICON_ONLY = 4
 SIZE = 96

@@ -559,6 +559,72 @@ class Windows(unittest.TestCase):
             install.remove_data()
         self.assertFalse(base.exists())
 
+    def test_gemini_conversation(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from islet import gemini as gm
+        seen, replies = [], []
+
+        class Google(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def answer(self):
+                size = int(self.headers.get("Content-Length") or 0)
+                seen.append((self.path, self.headers.get("x-goog-api-key"), json.loads(self.rfile.read(size) or b"null")))
+                status, body, *more = replies.pop(0)
+                self.send_response(status)
+                for k, v in (more[0] if more else {}).items():
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+            do_GET = do_POST = answer
+
+        server = HTTPServer(("127.0.0.1", 0), Google)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close()))
+        key = "AQ." + "k" * 40
+        said = lambda text: [{"type": "thought", "signature": "s1"}, {"type": "model_output", "content": [{"type": "text", "text": text}]}]  # noqa: E731
+        with mock.patch.object(gm, "API", f"http://127.0.0.1:{server.server_port}/v1beta"):
+            g = gm.Gemini(hubmod.Config())
+            self.assertIsNotNone(g.save_key("short"))
+            replies.append((401, {"error": {"code": "authentication", "message": "no"}}))
+            self.assertIn("did not accept", g.save_key(key))
+            self.assertFalse(g.state()["key"])
+            replies.append((200, {"models": []}))
+            self.assertIsNone(g.save_key(f" {key}\n"))
+            self.assertTrue(g.state()["key"])
+            self.assertNotIn(key.encode(), g.path.read_bytes(), "the key is not stored readable")
+            seen.clear()
+
+            replies.append((200, {"status": "completed", "steps": said("Olá!")}))
+            g.ask(" oi ")
+            self.assertEqual(g.state()["turns"], [{"from": "you", "text": "oi"}, {"from": "gemini", "text": "Olá!"}])
+            path, sent_key, body = seen[-1]
+            self.assertEqual((path, sent_key, body["store"], body["model"]), ("/v1beta/interactions", key, False, "gemini-3.8-flash"))
+            self.assertEqual(body["input"], [{"type": "user_input", "content": [{"type": "text", "text": "oi"}]}])
+
+            replies.append((200, {"status": "incomplete", "steps": said("Dois")}))
+            g.ask("e agora?")
+            self.assertEqual(seen[-1][2]["input"][1:3], said("Olá!"), "the model's steps go back unchanged")
+            self.assertEqual(g.state()["turns"][-1]["text"], "Dois […]")
+
+            for reply, part in (((429, {"error": {"code": "quota_exceeded"}}), "limit"), ((400, {"error": {"code": "safety"}}), "declined"),
+                                ((200, {"steps": []}), "no answer"), ((500, {}), "500")):
+                replies.append(reply)
+                g.ask("de novo")
+                state = g.state()
+                self.assertIn(part, state["error"])
+                self.assertEqual((len(state["turns"]), state["busy"]), (4, False), "a failed message is not kept")
+                self.assertNotIn(key, json.dumps(state))
+
+            replies.append((302, {}, {"Location": f"http://127.0.0.1:{server.server_port}/elsewhere"}))
+            before = len(seen)
+            g.ask("redirect")
+            self.assertEqual(len(seen), before + 1, "the key does not follow a redirect")
+
+            g.forget_key()
+            self.assertEqual(g.state(), {"key": False, "busy": False, "error": None, "turns": []})
+            self.assertFalse(g.path.exists())
+
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual((claude["command"], claude["args"]), (str(install.HOOK), ["claude"]))

@@ -148,11 +148,13 @@ working until Claude Code reports that it is idle, about a minute later.
 - Sessions live in memory only. `~/.local/state/islet/decisions.log`
   (`%LOCALAPPDATA%\Islet\state` on Windows) records who allowed or denied which tool, without the
   command.
-- On Windows, WhatsApp and Discord messages appear only after you turn them on. They come from the
+- On Windows, WhatsApp, Discord and Gemini notifications appear only after you turn them on. They come from the
   notifications already on the computer, stay in memory and never go to the phone. A reply is handed to
   the app through its own notification, only when you send it.
-- The only internet request Islet makes is the weather, and only after you set a city. It goes to
-  [Open-Meteo](https://open-meteo.com) with the city's coordinates rounded to about 1 km.
+- Islet makes two kinds of internet request, each only after you set it up. The weather goes to
+  [Open-Meteo](https://open-meteo.com) with your city's coordinates rounded to about 1 km. On Windows, what
+  you write to Gemini goes to Google with your own API key, which is stored encrypted. Google is asked not to
+  store the conversation, but on its free plan it may use it to improve its products, and people may read it.
 - Programs running as your user, including an agent you let run freely, could tamper with Islet's
   files like any others of yours. Islet is a convenient place to answer, not a sandbox.
 
@@ -188,7 +190,8 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
 | WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
-| Row of app icons: last app, Claude, WhatsApp, Discord | No | `apps_windows.py` |
+| Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | No | `apps_windows.py` |
+| Talking to Gemini on the island | No | `gemini.py`, `secret.py` |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 
 Everything else is shared.
@@ -202,4 +205,5 @@ Who builds and approves releases, what is signed and what the program sends: [CO
 [MIT](LICENSE). The Windows installer also carries Python, Microsoft's WebView2 libraries and the packages in
 `packaging/windows/requirements.txt`, each under its own license.
 
-Islet is an independent project, not affiliated with Anthropic, OpenAI, OpenCode, WhatsApp or Discord.
+Islet is an independent project, not affiliated with Anthropic, OpenAI, OpenCode, Google, WhatsApp, Discord or
+Duolingo.

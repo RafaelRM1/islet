@@ -32,7 +32,9 @@ user or the person installing or operating it. In particular:
 - Weather is asked from [Open-Meteo](https://open-meteo.com/en/terms) only after you set a city, which sends
   its approximate coordinates.
 - Your iPhone can connect only after you turn that on and pair it, over your own network or tunnel.
-- WhatsApp and Discord notifications are read only after you turn that on, and stay in memory. A reply goes
+- What you write to Gemini goes to Google only after you save your own API key and press Send, under
+  [Google's terms](https://aistudio.google.com/docs/terms).
+- WhatsApp, Discord and Gemini notifications are read only after you turn that on, and stay in memory. A reply goes
   out only when you send it, through the WhatsApp app itself.
 
 More in [Privacy and security](README.md#privacy-and-security).

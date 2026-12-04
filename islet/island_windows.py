@@ -87,6 +87,7 @@ class Island(Bridge):
         self.error = None
         self.rect = [0, 0, 1, 1]
         self.before = None      # window that had the keyboard before we borrowed it
+        self.lent = None        # the same, while an app we opened may still come forward
         self.proc = _PROC(self._window_proc)  # Windows keeps only the address, so this must stay alive
         instance = _k.GetModuleHandleW(None)
         window_class = _WindowClass(proc=self.proc, instance=instance, name=WINDOW_CLASS)
@@ -197,7 +198,11 @@ class Island(Bridge):
         """Take the keyboard only while the user types a city, and give it back after."""
         style = _u.GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE)
         if on:
-            self.before = _u.GetForegroundWindow()
+            front = _u.GetForegroundWindow()
+            if front != self.hwnd:
+                self.before = front
+            elif self.lent:
+                self.before, self.lent = self.lent, None
             _u.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style & ~EX_NOACTIVATE)
             _u.SetForegroundWindow(self.hwnd)
             self.controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)
@@ -250,11 +255,12 @@ class Island(Bridge):
         """Windows only lets the program in front bring another one forward, so be it for a moment.
         If nothing has come forward soon after, the keyboard goes back to where it was."""
         self._focus(True)
-        before, self.before = self.before, None
+        self.lent, self.before = self.before, None
 
         def give_back():
-            if before and _u.GetForegroundWindow() == self.hwnd and not self.before and _u.IsWindow(before):
-                _u.SetForegroundWindow(before)
+            window, self.lent = self.lent, None
+            if window and _u.GetForegroundWindow() == self.hwnd and _u.IsWindow(window):
+                _u.SetForegroundWindow(window)
         self._after(2, lambda: self._later(give_back))
 
     def _go(self, hwnd):

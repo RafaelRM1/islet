@@ -17,6 +17,7 @@
   --opencode: #b7a7f5;
   --whatsapp: #5fd38a;
   --discord: #8f9bff;
+  --gemini: #7fb0ff;
   --mono: "Ubuntu Sans Mono", "Ubuntu Mono", ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", "Cascadia Mono", Consolas, monospace;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -28,7 +29,7 @@ svg { display: block; flex: none; }
 .num { font-variant-numeric: tabular-nums; }
 
 .claude { color: var(--claude); } .codex { color: var(--codex); } .opencode { color: var(--opencode); }
-.whatsapp { color: var(--whatsapp); } .discord { color: var(--discord); }
+.whatsapp { color: var(--whatsapp); } .discord { color: var(--discord); } .gemini { color: var(--gemini); }
 [data-state=working] { --state: var(--working); } [data-state=waiting] { --state: var(--waiting); }
 [data-state=permission] { --state: var(--permission); } [data-state=finished] { --state: var(--finished); }
 [data-state=error] { --state: var(--error); } [data-state=idle] { --state: var(--idle); }

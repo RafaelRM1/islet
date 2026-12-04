@@ -96,6 +96,11 @@ BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; ret
 def check_apps():
     from islet import apps_windows, windows
     did = []
+    win.icons = apps_windows.icons() or {}
+    sample = next(iter(win.icons.values()), apps_windows.png(1, 1, b"\xff" * 4))
+    win.icons = {name: win.icons.get(name, sample) for name in apps_windows.APPS}
+    win._later(win._call, "apps", list(win.icons))
+    time.sleep(0.4)
     apps_windows.launch, windows.show_window = did.append, lambda hwnd: did.append("back")
     apps_windows.previous_window = lambda current: 1
     real, windows.show_process = windows.show_process, lambda pid: False
@@ -114,8 +119,48 @@ def check_apps():
             shot("apps")
         js(f"{buttons}[{i}].click()")
         time.sleep(0.5)
-    check("each icon does its own thing", did == ["back", *win.icons], did)
+    check("each icon does its own thing", did == ["back", *(n for n in win.icons if n != "gemini")], did)
     windows.show_process = real
+
+
+def check_gemini():
+    from islet import gemini
+    sent = []
+
+    def call(key, path, body=None):
+        sent.append((key, path, body))
+        time.sleep(0.8)
+        return {"steps": [{"type": "model_output", "content": [{"type": "text", "text": "Doze, <b>claro</b>."}]}]} if body else {"models": []}
+    gemini._call = call
+    page = "return document.getElementById('gemini-view').textContent"
+    write = "const b = document.querySelector('#gemini-view textarea, #gemini-view input'); b.value = %s; b.dispatchEvent(new Event('input')); document.getElementById('gemini-view').requestSubmit()"
+    js("document.getElementById('pill').click()")
+    time.sleep(0.4)
+    js("document.querySelector('#apps button[aria-label=\\'Talk to Gemini\\']').click()")
+    time.sleep(0.4)
+    check("Gemini first asks for a key and warns about privacy", "people may read them" in js(page), js(page))
+    shot("gemini-key")
+    js(write % ("'" + "k" * 40 + "'"))
+    time.sleep(1.6)
+    check("with a key there is a conversation", js("return !!document.querySelector('#gemini-view textarea')"), js(page))
+    js(write % "'Quanto é 3 x 4?'")
+    time.sleep(0.4)
+    check("it shows that Gemini is thinking", "Thinking" in js(page))
+    time.sleep(1)
+    check("the answer appears as plain text", "Doze, <b>claro</b>." in js(page) and js("return document.querySelectorAll('.turns b').length") == 0, js(page))
+    shot("gemini-chat")
+    js(write % "'E 3 x 5?'")
+    js("document.getElementById('back').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+    time.sleep(1.6)
+    check("an answer that comes later shows in the pill", js("return document.getElementById('pill-text').textContent").startswith("Gemini  Doze"), js("return document.getElementById('pill-text').textContent"))
+    js("document.getElementById('pill').click()")
+    time.sleep(0.4)
+    check("and opens the conversation", js("return document.querySelectorAll('.turns div').length") == 4)
+    js("[...document.querySelectorAll('#gemini-view button')].find(b => b.textContent === 'Remove my key').click()")
+    time.sleep(0.5)
+    check("removing the key ends it", not hub.gemini.path.exists() and "Paste" in js("return document.querySelector('#gemini-view input').placeholder"))
+    js("document.getElementById('back').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))")
+    time.sleep(0.4)
 
 
 def check_messages():
@@ -264,6 +309,7 @@ def script():
     check_claude()
     if sandbox.WINDOWS:
         check_apps()
+        check_gemini()
         check_messages()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)

@@ -1,6 +1,7 @@
 """What the island's page and Python say to each other, whichever window shows the page."""
 import json
 import threading
+import webbrowser
 
 from . import network, paths
 
@@ -22,6 +23,8 @@ class Bridge:
         hub.phone_listeners.append(lambda: self.push("phone"))
         if hub.messages:
             hub.messages.listeners.append(lambda: self.push("messages"))
+        if hub.gemini:
+            hub.gemini.listeners.append(lambda: self.push("gemini"))
 
     def top(self):
         value = self.hub.config.get("top")
@@ -42,7 +45,8 @@ class Bridge:
     def _push(self, kind):
         self.queued.discard(kind)
         if self.ready:
-            data = {"agents": self.hub.agents, "status": lambda: self.hub.status, "phone": self._phone, "messages": lambda: self.hub.messages.state}[kind]()
+            data = {"agents": self.hub.agents, "status": lambda: self.hub.status, "phone": self._phone, "messages": lambda: self.hub.messages.state,
+                    "gemini": lambda: self.hub.gemini.state()}[kind]()
             self._call(kind, data)
 
     def _call(self, name, *args):
@@ -67,7 +71,7 @@ class Bridge:
         op, hub = m["op"], self.hub
         if op == "ready":
             self.ready = True
-            for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else [])):
+            for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else []), *(["gemini"] if hub.gemini else [])):
                 self.push(kind)
         elif op == "shape":
             self._shape(m["rect"])
@@ -89,6 +93,10 @@ class Bridge:
             hub.messages.turn(m["on"])
         elif op == "messages.settings":
             hub.messages.open_settings()
+        elif op == "gemini.new":
+            hub.gemini.start_over()
+        elif op == "gemini.forget":
+            hub.gemini.forget_key()
         elif op == "phone.look":
             self.push("phone")
         elif op == "phone.code":
@@ -98,7 +106,7 @@ class Bridge:
         elif op == "phone.revoke":
             hub.pairing.revoke(m["id"])
             self.push("phone")
-        elif op in ("phone.on", "phone.off", "media", "weather", "messages.open", "messages.reply", "session.open"):
+        elif op in ("phone.on", "phone.off", "media", "weather", "messages.open", "messages.reply", "session.open", "gemini.ask", "gemini.key", "gemini.page"):
             if op.endswith(".open"):
                 self.before = None  # the keyboard goes to the window we open, not back to the last one
             threading.Thread(target=self._slow, args=(op, m), daemon=True).start()
@@ -111,6 +119,13 @@ class Bridge:
             self.hub.messages.open(m["id"])
         elif op == "messages.reply":
             self._later(self._call, "reply", m["reply"], self.hub.messages.reply(m["id"], m["text"]))
+        elif op == "gemini.ask":
+            self.hub.gemini.ask(m["text"])
+        elif op == "gemini.key":
+            self._later(self._call, "reply", m["reply"], self.hub.gemini.save_key(m["key"]))
+        elif op == "gemini.page":
+            from . import gemini
+            webbrowser.open(gemini.KEY_PAGE)
         elif op == "session.open":
             self._later(self._call, "reply", m["reply"], self.hub.open_session(m["id"]))
         elif op == "weather":

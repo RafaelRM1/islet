@@ -104,7 +104,8 @@ mensagem dele para abrir o app do Claude ou o terminal em que ele está.
 
 ## Mensagens do WhatsApp e do Discord
 
-A ilha pode mostrar as mensagens novas dos aplicativos WhatsApp e Discord instalados no computador.
+A ilha pode mostrar as mensagens novas dos aplicativos WhatsApp e Discord instalados no computador, e os avisos
+do aplicativo do Gemini.
 Vem desligado. Para ligar, abra a ilha, clique em **Messages** e em **Turn on messages**.
 
 - A mensagem aparece na ilha por 8 segundos, com o nome e o começo do texto.
@@ -115,7 +116,7 @@ Vem desligado. Para ligar, abra a ilha, clique em **Messages** e em **Turn on me
 - Com a ilha aberta, as recentes ficam numa lista. Elas somem quando você as lê ou limpa no Windows.
 - Nada aparece em tela cheia, em apresentação ou no Não perturbe. Conversas silenciadas também não.
 - Cada notificação aceita uma resposta. Para escrever mais, abra o aplicativo. Não dá para atender chamadas.
-- O Islet lê só as notificações desses dois aplicativos, não grava nada e não as envia ao iPhone. Quem
+- O Islet lê só as notificações desses aplicativos, não grava nada e não as envia ao iPhone. Quem
   olhar sua tela consegue ler as mensagens.
 
 **Para ver as mensagens só na ilha**, abra **Configurações**, **Sistema**, **Notificações**, clique no aplicativo e
@@ -128,8 +129,22 @@ ligadas e, em **Privacidade e segurança**, **Notificações**, se os aplicativo
 ## Ícones de atalho
 
 Com a ilha aberta, há uma fileira de ícones acima do que está tocando. A seta volta ao aplicativo que você
-usava antes. Os outros abrem o Claude, o WhatsApp e o Discord. Só aparecem os que estão instalados, e o do
-Claude leva ao terminal se a sessão mais recente estiver em um.
+usava antes. Os outros abrem o Claude, o WhatsApp, o Discord e o Duolingo. O do Gemini abre uma conversa na
+própria ilha. Só aparecem os que estão instalados, e o do Claude leva ao terminal se a sessão mais recente
+estiver em um.
+
+## Conversar com o Gemini na ilha
+
+1. Clique no ícone do Gemini e em **Create a key in the browser**. Entre na sua conta do Google e crie uma
+   chave no Google AI Studio. É grátis, e é preciso ter 18 anos ou mais.
+2. Copie a chave, cole na ilha e clique em **Save key**. Não mostre essa chave a ninguém.
+3. Escreva e aperte Enter. Se você fechar a ilha, a resposta aparece nela quando chegar.
+
+- A conversa é separada das do aplicativo do Gemini e some ao clicar em **New chat** ou fechar o Islet.
+- **No plano grátis do Google, o que você escreve pode ser usado para melhorar os produtos dele e lido por
+  pessoas.** Não envie nada privado. O plano grátis também tem limite de uso.
+- A chave fica criptografada neste computador. **Remove my key** apaga a cópia da ilha. Para cancelar a chave de
+  vez, exclua-a no Google AI Studio.
 
 ## Mudar a altura da ilha
 
