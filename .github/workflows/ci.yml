@@ -1,0 +1,102 @@
+# Tests on both systems, and the Windows installer built from this exact code.
+# A tag like v0.4.0 also makes a draft release. Publishing it stays a person's decision.
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04 # what Linux Mint 22 is based on
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the packages the README names
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy python3-gi python3-gi-cairo python3-psutil python3-qrcode python3-cryptography gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb dbus-x11 openssl
+          sudo install -d -m 700 -o "$(id -u)" -g "$(id -g)" "/run/user/$(id -u)"
+      - name: Store, hooks, phone server, TLS, installer
+        run: /usr/bin/python3 -m unittest discover tests
+      - name: OpenCode plugin
+        run: node --test tests/test_opencode_plugin.mjs
+      - name: The real island
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session -- /usr/bin/python3 tests/island_smoke.py
+      - name: Install, check and uninstall
+        run: |
+          mkdir -p ~/.claude && echo '{"theme": "dark"}' > ~/.claude/settings.json
+          ./install.sh --yes --no-autostart
+          grep -q 'islet-hook.py' ~/.claude/settings.json
+          ~/.local/bin/islet doctor
+          ~/.local/bin/islet uninstall --yes
+          test "$(python3 -c 'import json,os; print(json.load(open(os.path.expanduser("~/.claude/settings.json"))))')" = "{'theme': 'dark'}"
+          test ! -e ~/.local/bin/islet
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Inno Setup 6
+        shell: powershell
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version=6.7.3 -y --no-progress; exit $LASTEXITCODE }
+      - name: Build
+        shell: powershell
+        run: .\packaging\windows\build.ps1 -Work C:\w
+      - name: Store, hooks, phone server, TLS, installer
+        run: C:\w\venv\Scripts\python.exe -X utf8 -m unittest discover tests
+      - name: OpenCode plugin
+        run: node --test tests/test_opencode_plugin.mjs
+      - name: Install, check and uninstall
+        shell: powershell
+        run: .\tests\installer.ps1 build\IsletSetup.exe
+      - name: Checksum
+        shell: powershell
+        run: |
+          $hash = (Get-FileHash build\IsletSetup.exe).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\build\IsletSetup.exe.sha256", "$hash  IsletSetup.exe`n")
+          Get-Content build\IsletSetup.exe.sha256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: IsletSetup
+          path: |
+            build/IsletSetup.exe
+            build/IsletSetup.exe.sha256
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: IsletSetup
+          path: out
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          test "$TAG" = "v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' islet/__init__.py)"
+          gh release create "$TAG" --verify-tag --draft --title "Islet ${TAG#v}" --notes-file packaging/release-notes.md out/IsletSetup.exe out/IsletSetup.exe.sha256

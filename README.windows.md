@@ -17,8 +17,9 @@ Não precisa de Python, de Git nem de senha de administrador.
 
 ### 1. Leve o instalador até lá
 
-O arquivo é um só: `IsletSetup.exe`, com cerca de 13 MB. Ele não fica guardado no repositório. Peça a
-quem já tem, ou [gere o seu](#gerar-o-instalador). Pode ir por pendrive, rede ou nuvem.
+O arquivo é um só: `IsletSetup.exe`, com cerca de 13 MB. Baixe na
+[página de versões](https://github.com/RafaelRM1/islet/releases) ou [gere o seu](#gerar-o-instalador). Também
+pode ir por pendrive, rede ou nuvem.
 
 Para ter certeza de que o arquivo chegou inteiro e é o mesmo, rode isto nos dois computadores, na
 pasta do arquivo, e compare os códigos:

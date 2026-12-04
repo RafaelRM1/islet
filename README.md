@@ -24,8 +24,8 @@ Run `IsletSetup.exe` and choose which agents to connect. It needs no Python and 
 rights, and installs for your user only. Claude Code, Codex and OpenCode must run directly on
 Windows, not inside WSL. [Building the installer](#building-the-windows-installer) is one command.
 
-The installer is not signed, so Windows may warn about it or, with Smart App Control on, refuse to
-run it or parts of Islet.
+The installer is not signed yet, so Windows may warn about it or, with Smart App Control on, refuse to
+run it or parts of Islet. See the [code signing policy](CODE_SIGNING.md).
 
 **Codex needs one more step.** It only runs hooks you have trusted: open Codex, type `/hooks`,
 and trust the Islet entries. Sessions that were already open may need a restart.
@@ -192,6 +192,10 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 
 Everything else is shared.
+
+## Code signing policy
+
+Who builds and approves releases, what is signed and what the program sends: [CODE_SIGNING.md](CODE_SIGNING.md).
 
 ## License
 

@@ -46,9 +46,14 @@ foreach ($image in $images) {
 foreach ($image in $images) { $writer.Write([byte[]]$image.Data) }
 [System.IO.File]::WriteAllBytes("$build\islet.ico", $file.ToArray())
 
+$version = [regex]::Match([System.IO.File]::ReadAllText("$root\islet\__init__.py"), '__version__ = "([^"]+)"').Groups[1].Value
+
 # The hook, with the compiler that comes with Windows.
+$about = "using System.Reflection;`n[assembly: AssemblyTitle(`"Islet hook`")] [assembly: AssemblyProduct(`"Islet`")] [assembly: AssemblyCompany(`"Islet`")]`n" +
+    "[assembly: AssemblyCopyright(`"MIT License, RafaelRM1`")] [assembly: AssemblyVersion(`"$version.0`")] [assembly: AssemblyFileVersion(`"$version.0`")] [assembly: AssemblyInformationalVersion(`"$version`")]`n"
+[System.IO.File]::WriteAllText("$build\about.cs", $about)
 Invoke-Checked "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @(
-    "/nologo", "/target:exe", "/platform:anycpu", "/optimize+", "/win32icon:$build\islet.ico", "/out:$build\islet-hook.exe", "$root\islet\hooks\islet-hook.cs")
+    "/nologo", "/target:exe", "/platform:anycpu", "/optimize+", "/win32icon:$build\islet.ico", "/out:$build\islet-hook.exe", "$build\about.cs", "$root\islet\hooks\islet-hook.cs")
 if ($HookOnly) { return }
 
 $venv = "$Work\venv"
@@ -61,6 +66,5 @@ Copy-Item "$build\islet-hook.exe" "$Work\dist\Islet\"
 $iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
     Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw "Inno Setup 6 was not found. Get it from https://jrsoftware.org/isinfo.php" }
-$version = [regex]::Match([System.IO.File]::ReadAllText("$root\islet\__init__.py"), '__version__ = "([^"]+)"').Groups[1].Value
 Invoke-Checked $iscc @("/Qp", "/DVersion=$version", "/DFiles=$Work\dist\Islet", "/DIcon=$build\islet.ico", "/O$build", "$PSScriptRoot\islet.iss")
 Get-Item "$build\IsletSetup.exe" | Select-Object FullName, Length
