@@ -13,7 +13,7 @@ import threading
 from ctypes import wintypes as w
 from pathlib import Path
 
-from . import paths
+from . import apps_windows, paths, windows
 from .bridge import HEIGHT, WIDTH, Bridge
 from .windows import WINDOW_CLASS
 
@@ -80,12 +80,13 @@ class _WindowClass(ctypes.Structure):
 
 class Island(Bridge):
     def __init__(self, hub):
+        self.hwnd = None
+        self.calls = collections.deque()  # the hub may have news before there is a window
         self.connect_hub(hub)
         self.controller = self.view = self.env = None
         self.error = None
         self.rect = [0, 0, 1, 1]
         self.before = None      # window that had the keyboard before we borrowed it
-        self.calls = collections.deque()
         self.proc = _PROC(self._window_proc)  # Windows keeps only the address, so this must stay alive
         instance = _k.GetModuleHandleW(None)
         window_class = _WindowClass(proc=self.proc, instance=instance, name=WINDOW_CLASS)
@@ -95,6 +96,7 @@ class Island(Bridge):
                                        0, 0, WIDTH, HEIGHT, None, None, instance, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
+        self.icons = apps_windows.icons()
         self._shape(self.rect)
         self.place()
         # Without this, .NET finishes asynchronous calls on other threads, where WebView2 refuses to work.
@@ -223,10 +225,55 @@ class Island(Bridge):
             return 0
         return _u.DefWindowProcW(hwnd, message, wparam, lparam)
 
+    # -- the row of apps ----------------------------------------------------
+    def page(self, name):
+        if name.startswith("app-"):
+            data = self.icons.get(name[4:])
+            return ("image/png", data) if data else None
+        return super().page(name)
+
+    def receive(self, text):
+        m = json.loads(text)
+        if m["op"] == "app.back":
+            self._go(apps_windows.previous_window(_u.GetForegroundWindow()))
+        elif m["op"] == "app.open" and m["name"] in self.icons:
+            self._open_app(m["name"])
+        else:
+            super().receive(text)
+            if m["op"] == "watch" and m["on"] and len(self.icons) < len(apps_windows.APPS):
+                # Right after signing in, Windows may not know every app yet. One may also be new.
+                self.icons = apps_windows.icons() or self.icons
+            if m["op"] in ("ready", "watch"):
+                self._call("apps", list(self.icons))
+
+    def _borrow_front(self):
+        """Windows only lets the program in front bring another one forward, so be it for a moment.
+        If nothing has come forward soon after, the keyboard goes back to where it was."""
+        self._focus(True)
+        before, self.before = self.before, None
+
+        def give_back():
+            if before and _u.GetForegroundWindow() == self.hwnd and not self.before and _u.IsWindow(before):
+                _u.SetForegroundWindow(before)
+        self._after(2, lambda: self._later(give_back))
+
+    def _go(self, hwnd):
+        if hwnd:
+            self._borrow_front()
+            windows.show_window(hwnd)
+
+    def _open_app(self, name):
+        self._borrow_front()
+        # Claude Code may be running in a terminal: then that window is the one to show.
+        live = [s for s in self.hub.store.sessions.values() if s.agent == "claude" and s.proc and not s.ended] if name == "claude" else []
+        if not live or not windows.show_process(max(live, key=lambda s: s.updated).proc[0]):
+            apps_windows.launch(name)
+
     # -- what Bridge needs --------------------------------------------------
     def _later(self, fn, *args):
         self.calls.append((fn, args))
-        _u.PostMessageW(self.hwnd, WM_CALL, 0, 0)
+        if self.hwnd:
+            _u.PostMessageW(self.hwnd, WM_CALL, 0, 0)
 
     def _after(self, seconds, fn):
         timer = threading.Timer(seconds, fn)

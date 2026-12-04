@@ -51,6 +51,16 @@ window.islet = {
     phone = data
     if (view === "phone") renderPhone()
   },
+  // Windows only: icons of the installed apps, without words, plus the way back to the last one used.
+  apps(names) {
+    if ($("apps").names === names.join()) return
+    $("apps").names = names.join()
+    const button = (label, inside, op, data) => el("button", { "aria-label": label, onclick: () => (post(op, data), setOpen(false)) }, inside)
+    $("apps").replaceChildren(
+      button("Go back to the last app", icon("back", 22), "app.back"),
+      ...names.map((name) => button(`Open ${CHATS[name] ?? AGENTS[name]}`, el("img", { src: `app-${name}`, alt: "", draggable: "false" }), "app.open", { name })))
+    $("apps").hidden = false
+  },
   messages(data) {
     messages = data
     if (data.ready) {

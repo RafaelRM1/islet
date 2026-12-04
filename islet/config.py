@@ -7,7 +7,8 @@ from . import paths
 DEFAULTS = {
     "weather": None,  # {"name", "lat", "lon", "unit"} once the user picks a city
     "phone": {"mode": "off", "iface": None, "network": None, "port": 8737},
-    "top": 0,  # how far below the top of the screen the island sits, for example to clear browser tabs
+    # How far below the top of the screen the island sits. On Windows, just enough to clear browser tabs.
+    "top": 34 if paths.WINDOWS else 0,
     "messages": {"on": False},  # WhatsApp and Discord notifications on the island (Windows)
     # How long a permission request may wait for an answer here before it is handed
     # back to the agent's own prompt. Codex shows no prompt of its own meanwhile.

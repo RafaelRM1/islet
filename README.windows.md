@@ -124,10 +124,17 @@ ilha lê. Em tela cheia, então, nenhum aviso aparece; a mensagem fica na lista 
 Se nada aparecer, confira em **Configurações** do Windows se as notificações do aplicativo estão
 ligadas e, em **Privacidade e segurança**, **Notificações**, se os aplicativos podem acessá-las.
 
-## Descer a ilha
+## Ícones de atalho
 
-Se ela cobre as abas do navegador, abra `%LOCALAPPDATA%\Islet\config\config.json`, ponha `"top": 34` e
-abra o Islet de novo. O número é a distância do topo, em pixels.
+Com a ilha aberta, há uma fileira de ícones acima do que está tocando. A seta volta ao aplicativo que você
+usava antes. Os outros abrem o Claude, o WhatsApp e o Discord. Só aparecem os que estão instalados, e o do
+Claude leva ao terminal se a sessão mais recente estiver em um.
+
+## Mudar a altura da ilha
+
+Ela fica 34 pixels abaixo do topo, para não cobrir as abas do navegador. Para mudar, abra
+`%LOCALAPPDATA%\Islet\config\config.json`, altere o número em `"top"` e abra o Islet de novo. Zero encosta
+no topo.
 
 ## Atualizar
 
@@ -172,7 +179,7 @@ Só é preciso em **um** computador. Os outros recebem o `IsletSetup.exe` pronto
 
 1. Instale o [Git](https://git-scm.com/download/win), o [Python 3.12](https://www.python.org/downloads/)
    (marque a opção de adicionar ao `PATH`) e o [Inno Setup 6](https://jrsoftware.org/isinfo.php).
-2. Baixe o código. O repositório é privado, então o GitHub pede uma conta com acesso a ele:
+2. Baixe o código:
 
    ```powershell
    git clone https://github.com/RafaelRM1/islet C:\islet

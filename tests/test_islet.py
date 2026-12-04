@@ -536,6 +536,15 @@ class Windows(unittest.TestCase):
             m.open("..\\evil")
             start.assert_called_once_with(r"shell:AppsFolder\com.squirrel.Discord.Discord")
 
+    def test_back_goes_to_another_app(self):
+        from islet import apps_windows as apps
+        stack = [(10, 1), (11, 1), (20, 2), (30, 3)]  # most recently used first
+        self.assertEqual(apps.choose_previous(stack, 1), 20, "not another window of the same app")
+        self.assertEqual(apps.choose_previous(stack, 0), 10)
+        self.assertIsNone(apps.choose_previous(stack[:2], 1))
+        self.assertIsNone(apps.icon("Not.Installed_0000000000000!App"))
+        self.assertTrue(apps.png(1, 1, b"\1\2\3\4").startswith(b"\x89PNG"))
+
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]
         self.assertEqual((claude["command"], claude["args"]), (str(install.HOOK), ["claude"]))

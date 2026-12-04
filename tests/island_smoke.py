@@ -93,6 +93,31 @@ def ask(command):
 BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; return b.map(x => [x.textContent, x.disabled])"
 
 
+def check_apps():
+    from islet import apps_windows, windows
+    did = []
+    apps_windows.launch, windows.show_window = did.append, lambda hwnd: did.append("back")
+    apps_windows.previous_window = lambda current: 1
+    real, windows.show_process = windows.show_process, lambda pid: False
+    buttons = "document.querySelectorAll('#apps button')"
+    for i in range(js(f"return {buttons}.length")):
+        if js("return document.getElementById('island').dataset.mode") != "open":
+            js("document.getElementById('pill').click()")
+            time.sleep(0.3)
+            js("if (document.getElementById('apps').offsetParent === null) document.getElementById('back').click()")
+            time.sleep(0.2)
+        if i == 0:
+            check("app icons load and carry no text", js(f"return [...{buttons}].every(b => !b.textContent && !b.title && [...b.querySelectorAll('img')].every(x => x.naturalWidth > 0))"))
+            r = js("const r = document.getElementById('apps'), b = [...r.children].map(x => x.getBoundingClientRect()), p = document.getElementById('island').getBoundingClientRect();"
+                   "return [b[0].left - p.left, p.right - b.at(-1).right]")
+            check("they are centred", abs(r[0] - r[1]) <= 1, r)
+            shot("apps")
+        js(f"{buttons}[{i}].click()")
+        time.sleep(0.5)
+    check("each icon does its own thing", did == ["back", *win.icons], did)
+    windows.show_process = real
+
+
 def check_messages():
     from islet import messages_windows
     from islet.toast_windows import Target
@@ -234,6 +259,7 @@ def script():
     check("Deny reaches the agent", b'"deny"' in out.get("reply", b""), out)
     check_claude()
     if sandbox.WINDOWS:
+        check_apps()
         check_messages()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)

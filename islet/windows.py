@@ -105,6 +105,12 @@ def windows_by_process():
     return found
 
 
+def show_window(hwnd):
+    if _u.IsIconic(hwnd):
+        _u.ShowWindow(hwnd, 9)  # SW_RESTORE
+    _u.SetForegroundWindow(hwnd)
+
+
 def show_process(pid):
     """Bring forward the window an agent lives in: its app, terminal or editor. False if there is none."""
     import psutil
@@ -119,9 +125,7 @@ def show_process(pid):
                 os.startfile(rf"shell:AppsFolder\{app}")  # also works while it is hidden in the tray
                 return True
             if hwnd := windows.get(p.pid):
-                if _u.IsIconic(hwnd):
-                    _u.ShowWindow(hwnd, 9)  # SW_RESTORE
-                _u.SetForegroundWindow(hwnd)
+                show_window(hwnd)
                 return True
             p = p.parent()
     except psutil.Error:
