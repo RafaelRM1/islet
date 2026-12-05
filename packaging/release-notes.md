@@ -6,7 +6,20 @@ you answer them from there.
 
 **Linux Mint:** get the source code below and run `./install.sh`.
 
-### New since 0.5.3 (Windows)
+### New in 0.8.0
+
+- **Discord on the island (Windows).** Between the icons and the player: your servers, their channels, and who is in
+  each voice channel. A text channel opens in Discord, and a voice channel joins the call. While you are in a call, the
+  island shows who is speaking, with buttons for your microphone, your sound and leaving.
+  - It talks to the Discord app on your computer, as an application you create for free in the
+    [Discord Developer Portal](https://discord.com/developers/applications). Click Discord at the bottom of the
+    island to set it up. Your account's token is never used.
+  - It is off until you set it up. The application's secret stays encrypted on your computer, and names stay in memory
+    and never go to your iPhone.
+- **Linux:** the row of app icons (WhatsApp through Ferdium) and WhatsApp and Discord messages on the island. Clicking
+  a message opens the app to answer there.
+
+### Also since 0.5.3 (Windows)
 
 - Click what is playing to bring its browser tab or app forward. The tab is found by its title, even behind others.
 - Choose the icons in the row: a new installation starts with Claude, WhatsApp and Discord, and the + button adds or
