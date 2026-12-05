@@ -40,7 +40,7 @@ and trust the Islet entries. Sessions that were already open may need a restart.
 | `islet quit` | Close the island (Windows) |
 
 On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`, `python3-cryptography`,
-`gir1.2-webkit2-4.1`) are checked by the installer, which prints the `apt` line if one is missing.
+`gir1.2-webkit2-4.1`) are checked by the installer, which prints the `apt` line if one is missing. The row of apps also uses `gir1.2-wnck-3.0`, if installed, to go back to the last app and to bring an open app forward.
 
 ## What the states mean
 
@@ -56,7 +56,7 @@ On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`
 Click a session to see its whole last message. The X hides it until something new happens in it. On Windows, click the
 message again to bring that agent's app or terminal forward.
 
-The island sits at the top of the screen on Linux and 34 pixels below it on Windows, to clear browser
+The island sits 34 pixels below the top of the screen, to clear browser
 tabs. To change that, set `"top"` (pixels) in `config.json` and start Islet again.
 
 ## Writing to Claude Code
@@ -190,7 +190,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
 | WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
-| Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | No | `apps_windows.py` |
+| Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | Apps from the menu, WhatsApp through Ferdium, windows with libwnck (`apps_linux.py`) | `apps_windows.py` |
 | Clicking the player shows the page or app that plays | MPRIS Raise | UI Automation finds the browser tab (`playing_windows.py`) |
 | Talking to Gemini on the island | No | `gemini.py`, `secret.py` |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |

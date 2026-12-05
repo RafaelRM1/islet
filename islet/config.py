@@ -7,8 +7,8 @@ from . import paths
 DEFAULTS = {
     "weather": None,  # {"name", "lat", "lon", "unit"} once the user picks a city
     "phone": {"mode": "off", "iface": None, "network": None, "port": 8737},
-    # How far below the top of the screen the island sits. On Windows, just enough to clear browser tabs.
-    "top": 34 if paths.WINDOWS else 0,
+    # How far below the top of the screen the island sits: just enough to clear browser tabs.
+    "top": 34,
     "messages": {"on": False},  # WhatsApp and Discord notifications on the island (Windows)
     "gemini": {"model": "gemini-3.8-flash"},  # used only once the user saves a key on the island
     # How long a permission request may wait for an answer here before it is handed
