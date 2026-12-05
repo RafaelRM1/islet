@@ -2,6 +2,7 @@
 
 Run: python3 tests/island_smoke.py [folder for screenshots]
 """
+import base64
 import json
 import shutil
 import subprocess
@@ -174,7 +175,9 @@ def check_apps():
 def check_apps_linux():
     from islet import apps_linux
     did = []
-    sample = apps_linux.icon(apps_linux.FERDIUM) or apps_linux.icon("org.gnome.Terminal.desktop") or b""
+    # A real icon when the machine has one; the CI runner has none of these apps, so a 1x1 PNG stands in.
+    sample = (apps_linux.icon(apps_linux.FERDIUM) or apps_linux.icon("org.gnome.Terminal.desktop")
+              or base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="))
     apps_linux.icon = lambda app_id: sample  # every app counts as installed here
     store = [{"id": i, "name": n} for i, n in (("com.anthropic.Claude.desktop", "Claude"), (apps_linux.WHATSAPP, "WhatsApp"),
              ("discord.desktop", "Discord"), ("org.ferdium.Ferdium.desktop", "Ferdium"), ("notes.desktop", "Notes"))]
