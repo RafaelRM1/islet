@@ -511,14 +511,33 @@ function renderChats() {
   const on = messages.on
   $("chats-view").replaceChildren(
     el("h2", { text: "Messages from your apps" }),
-    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp, Discord and Gemini apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They are not stored and not sent to your iPhone, but anyone looking at your screen can read them." }),
+    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp, Discord and Gemini apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They stay on the island until you close, open or answer them, only in memory, and never go to your iPhone. Anyone looking at your screen can read them." }),
     el("p", { class: "hint", text: "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
     ...(on && !messages.allowed
       ? [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),
         el("div", {}, el("button", { class: "soft", text: "Open Windows settings", onclick: () => post("messages.settings") }))]
       : []),
-    el("div", {}, el("button", { class: "soft", text: on ? "Turn off messages" : "Turn on messages", onclick: () => post("messages.turn", { on: !on }) })),
+    el("div", {}, on ? turnOff() : el("button", { class: "soft", text: "Turn on messages", onclick: () => post("messages.turn", { on: true }) })),
   )
+}
+
+// Turning messages off takes a second click, so it never happens by accident.
+function turnOff() {
+  let timer
+  const button = el("button", { class: "soft", text: "Turn off messages" })
+  button.addEventListener("click", () => {
+    if (button.dataset.armed) return post("messages.turn", { on: false })
+    button.dataset.armed = "1"
+    button.classList.add("danger")
+    button.textContent = "Click again to turn off"
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      delete button.dataset.armed
+      button.classList.remove("danger")
+      button.textContent = "Turn off messages"
+    }, 4000)
+  })
+  return button
 }
 
 // ---------------------------------------------------------------- iPhone settings

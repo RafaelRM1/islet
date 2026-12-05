@@ -74,6 +74,7 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 .field { display: flex; gap: 8px; }
 .field input { flex: 1; background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
 .solid { background: var(--text); color: #000; font-weight: 600; border-radius: 999px; padding: 8px 16px; }
+.soft.danger { color: #ff8f8f; box-shadow: 0 0 0 1px #ff8f8f66 inset; }
 .soft { background: var(--raise-2); font-weight: 600; border-radius: 999px; padding: 8px 14px; }
 .pair { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: start; }
 .pair .qr { background: #fff; border-radius: 14px; padding: 10px; width: 172px; height: 172px; }

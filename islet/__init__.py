@@ -1,2 +1,2 @@
 """Islet: a local-first island for AI coding agents on Linux Mint and Windows 11."""
-__version__ = "0.5.2"
+__version__ = "0.5.3"
