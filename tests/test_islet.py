@@ -457,6 +457,34 @@ class Misc(unittest.TestCase):
         self.assertEqual(describe.activity("PowerShell", {"command": "ls"}), "Running ls")
 
 
+@unittest.skipIf(WINDOWS, "Linux only")
+class LinuxApps(unittest.TestCase):
+    def test_row_of_apps(self):
+        from islet import apps_linux as apps
+        stack = [("a1", 1), ("a2", 1), ("b", 2), ("c", 3)]  # most recently used first
+        self.assertEqual(apps.choose_previous(stack, 1), "b", "not another window of the same app")
+        self.assertEqual(apps.choose_previous(stack, 0), "a1")
+        self.assertIsNone(apps.choose_previous(stack[:2], 1))
+        self.assertIsNone(apps.icon("not.installed.anywhere.desktop"))
+        self.assertEqual([apps.key(a["id"]) for a in apps.chosen(None)], ["claude", "whatsapp", "discord"], "a new installation")
+        mine = [{"id": "firefox.desktop", "name": "Firefox"}, {"id": "x.desktop", "name": "X"}, {"id": "x.desktop", "name": "Twice"}, {"id": 3}]
+        self.assertEqual(apps.chosen(mine), mine[:2])
+        self.assertEqual(apps.chosen([]), [], "an empty row is a choice too")
+        self.assertRegex(apps.key("firefox.desktop"), r"^a[0-9a-f]{12}$")
+
+    def test_whatsapp_opens_ferdium(self):
+        from islet import apps_linux as apps
+        listed = [mock.Mock(get_id=lambda i=i: i, get_display_name=lambda n=n: n, should_show=lambda: True)
+                  for i, n in (("zed.desktop", "Zed"), ("agua.desktop", "\u00e1gua"), (apps.FERDIUM, "Ferdium"))]
+        with mock.patch.object(apps.Gio.AppInfo, "get_all", return_value=listed):
+            self.assertEqual([a["name"] for a in apps.installed()], ["\u00e1gua", "Ferdium", "WhatsApp", "Zed"])
+        with mock.patch.object(apps.Gio.AppInfo, "get_all", return_value=listed[:2]):
+            self.assertNotIn("WhatsApp", [a["name"] for a in apps.installed()], "only with Ferdium")
+        with mock.patch.object(apps.Gio.DesktopAppInfo, "new", return_value=None) as new:
+            self.assertIsNone(apps.icon(apps.WHATSAPP))
+            new.assert_called_with(apps.FERDIUM)
+
+
 @unittest.skipUnless(WINDOWS, "Windows only")
 class Windows(unittest.TestCase):
     def test_pipe_has_a_secret_name_and_one_owner(self):
