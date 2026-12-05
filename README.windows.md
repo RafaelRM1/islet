@@ -108,12 +108,15 @@ A ilha pode mostrar as mensagens novas dos aplicativos WhatsApp e Discord instal
 do aplicativo do Gemini.
 Vem desligado. Para ligar, abra a ilha, clique em **Messages** e em **Turn on messages**.
 
-- A mensagem aparece na ilha por 8 segundos, com o nome e o começo do texto.
-- O primeiro clique mostra a mensagem com um campo de resposta. Um clique na mensagem aberta abre o aplicativo.
+- A mensagem aparece na ilha por 15 segundos, com o nome e o começo do texto. Com o mouse em cima, ela espera.
+- O **X** pequeno à direita fecha a notificação, na ilha e na central do Windows. O aplicativo não a marca como lida.
+- O primeiro clique mostra a mensagem com um campo de resposta. Ela fica aberta até você responder, fechar no X ou
+  clicar na mensagem, o que abre o aplicativo.
 - **WhatsApp:** Enter envia a resposta, e o clique abre a conversa.
 - **Discord:** a notificação dele não aceita resposta. A ilha copia o que você escreveu e abre o Discord.
   Vá até a conversa e cole com Ctrl+V.
-- Com a ilha aberta, as recentes ficam numa lista. Elas somem quando você as lê ou limpa no Windows.
+- A ilha guarda as 20 mensagens mais recentes. Clique na ilha para ver a lista. Cada uma fica lá até você fechar no
+  X, abrir o aplicativo ou responder, mesmo que já tenha lido no celular. Elas somem ao fechar o Islet.
 - Nada aparece em tela cheia, em apresentação ou no Não perturbe. Conversas silenciadas também não.
 - Cada notificação aceita uma resposta. Para escrever mais, abra o aplicativo. Não dá para atender chamadas.
 - O Islet lê só as notificações desses aplicativos, não grava nada e não as envia ao iPhone. Quem

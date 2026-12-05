@@ -84,6 +84,12 @@ class Events(unittest.TestCase):
         self.send("PostToolUse", tool_name="Bash", agent_id="background")
         self.assertEqual(self.s()["state"], "finished")
 
+    def test_notes_between_agents_are_not_your_prompt(self):
+        self.send("UserPromptSubmit", prompt="build it")
+        self.send("Stop", last_assistant_message="Done.")
+        self.send("UserPromptSubmit", prompt='\n<agent-message from="x">report</agent-message>')
+        self.assertEqual((self.s()["state"], self.s()["prompt"]), ("working", "build it"))
+
     def test_question_means_waiting(self):
         self.send("UserPromptSubmit", prompt="x")
         self.send("Stop", last_assistant_message="Which one do you want?**")
@@ -509,6 +515,28 @@ class Windows(unittest.TestCase):
         with mock.patch.object(m, "_fetch", lambda: None):
             self.assertEqual((m._read()["allowed"], m._read()["items"]), (False, []))
 
+    def test_messages_stay_until_closed(self):
+        from islet import messages_windows as mw
+        m = mw.Messages(mock.Mock())
+        app = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
+        row = lambda n, text="oi": (n, app, ["Ana", text], 1000.0 + 10 * n)  # noqa: E731
+        ids = lambda: [i["id"].split("-")[0] for i in m._read()["items"]]  # noqa: E731
+        rows = [row(1), row(2, "dois")]
+        with mock.patch.object(m, "_fetch", lambda: list(rows)), mock.patch.object(mw, "UserNotificationListener"), \
+                mock.patch.object(m, "_target", lambda key, app_id: mw.toast.Target(app_id)):
+            self.assertEqual(ids(), ["2", "1"])
+            rows.clear()
+            self.assertEqual(ids(), ["2", "1"], "WhatsApp took its notifications back")
+            rows.append((9, app, ["Ana", "dois"], 1021.0))
+            self.assertEqual(ids(), ["2", "1"], "the same message under another number")
+            m.dismiss(m._read()["items"][0]["id"])
+            rows[:] = [row(2, "dois")]
+            self.assertEqual(ids(), ["1"], "closed, while Windows still lists it")
+            rows[:] = [row(n, f"n{n}") for n in range(10, 40)]
+            self.assertEqual(len(ids()), mw.KEEP)
+            m.dismiss(m._read()["items"][0]["id"])
+            self.assertEqual(len(ids()), mw.KEEP - 1, "old ones do not come back as new")
+
     def test_reply_goes_through_the_notification(self):
         from islet import messages_windows as mw, toast_windows as toast
         app = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App"
@@ -524,7 +552,12 @@ class Windows(unittest.TestCase):
         m._fetch = lambda: [(1, app, ["Ana", "oi"], 100.0), (2, discord.app_id, ["Bia", "oi"], 90.0)]
         items = m._read()["items"]
         self.assertEqual([i["canReply"] for i in items], [True, False])
-        with mock.patch.object(toast, "_activate") as call, mock.patch.object(toast.os, "startfile") as start, mock.patch.object(mw, "UserNotificationListener"):
+        with mock.patch.object(toast, "_activate") as call, mock.patch.object(toast.os, "startfile") as start, mock.patch.object(mw, "UserNotificationListener") as listener:
+            remove = listener.current.remove_notification
+            m.dismiss("unknown")
+            remove.assert_not_called()
+            m.dismiss(items[1]["id"])
+            remove.assert_called_once_with(2)
             self.assertIsNotNone(m.reply(items[1]["id"], "x"))
             self.assertIsNotNone(m.reply("unknown", "x"))
             self.assertIsNotNone(m.reply(items[0]["id"], "  "))
@@ -534,11 +567,13 @@ class Windows(unittest.TestCase):
             self.assertIsNone(m.reply(items[0]["id"], "já vou\n"))
             call.assert_called_once_with(app, "action=reply&chat=1", {"box": "já vou"})
             self.assertIsNotNone(m.reply(items[0]["id"], "twice"))
+            self.assertEqual(m._read()["items"], [], "answered")
             m.open(items[0]["id"])
             call.assert_called_with(app, "action=open&chat=1", {})
             m.open(items[1]["id"])
             m.open("..\\evil")
             start.assert_called_once_with(r"shell:AppsFolder\com.squirrel.Discord.Discord")
+            remove.assert_called_with(2)
 
     def test_back_goes_to_another_app(self):
         from islet import apps_windows as apps

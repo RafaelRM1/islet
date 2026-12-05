@@ -26,6 +26,7 @@ const SHAPES = {
   whatsapp: "M2 14l.9-3.2A6 6 0 115.3 13.200zM6 6.200c.2 2 1.800 3.600 3.800 3.800",
   discord: "M2.500 9.500V8a5.500 5.500 0 0111 0v1.500M2.500 9h2v4h-2zM11.500 9h2v4h-2z",
   gemini: "M8 1.500c.4 3.700 2.800 6.100 6.500 6.500-3.700.4-6.100 2.800-6.500 6.500-.4-3.700-2.800-6.100-6.500-6.500 3.700-.4 6.100-2.800 6.500-6.500z",
+  close: "M4 4l8 8M12 4l-8 8",
   back: "M6.500 3.500L2.500 7.500l4 4M2.500 7.500h7a4 4 0 010 8",
   phone: "M5 1.5h6a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM7 12.5h2",
 }
@@ -130,12 +131,16 @@ export function sessionRow(s, previous, open_) {
 }
 
 // ---------------------------------------------------------------- WhatsApp and Discord
-export const messageRow = (open) => (m) =>
-  el("button", { class: "session", "data-state": "idle", onclick: () => open(m) },
-    el("span", { class: `mark ${m.app}` }, icon(m.app, 18)),
-    el("span", { class: "who" }, el("span", { class: "project", text: m.who }), el("span", { class: "agent", text: CHATS[m.app] })),
-    el("span", { class: "side" }, ticking(el("span", { class: "time num" }), () => ago(m.at))),
-    m.text && el("span", { class: "message", text: m.text }))
+export const closeButton = (label, onclick) => el("button", { class: "close", type: "button", "aria-label": label, onclick }, icon("close", 11))
+
+export const messageRow = (open, close) => (m) =>
+  el("div", { class: "closable" },
+    el("button", { class: "session", "data-state": "idle", onclick: () => open(m) },
+      el("span", { class: `mark ${m.app}` }, icon(m.app, 18)),
+      el("span", { class: "who" }, el("span", { class: "project", text: m.who }), el("span", { class: "agent", text: CHATS[m.app] })),
+      el("span", { class: "side" }, ticking(el("span", { class: "time num" }), () => ago(m.at))),
+      m.text && el("span", { class: "message", text: m.text })),
+    closeButton(`Close the message from ${m.who}`, () => close(m)))
 
 // ---------------------------------------------------------------- permission card
 const ARM_DELAY = 700 // a card that pops up under a moving finger or cursor must not take that click

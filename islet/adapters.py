@@ -12,6 +12,8 @@ from .describe import activity, describe, visible
 # These ask the user for content, not for a yes/no. A bare "allow" cannot answer them.
 # Claude Code's questions can be answered here with their options; plans cannot.
 ASKS_USER = {"AskUserQuestion", "ExitPlanMode"}
+# Claude Code also starts turns by itself, with a note in the user's place.
+NOT_TYPED = ("<agent-message", "<task-notification", "<system-reminder", "<cross-session-message")
 BACKGROUND_AGENTS = {"subagent", "workflow", "teammate"}
 
 
@@ -106,7 +108,8 @@ def hook_event(store, agent, p, proc):
         if p.get("source") != "compact":
             store.update(s, "idle", activity="")
     elif event == "UserPromptSubmit":
-        store.new_turn(s, text_of(p.get("prompt")))
+        prompt = text_of(p.get("prompt"))
+        store.new_turn(s, None if prompt.lstrip().startswith(NOT_TYPED) else prompt)
     elif event == "PermissionRequest":
         if tool in ASKS_USER:
             waiting_for_answer(store, s, tool, data)

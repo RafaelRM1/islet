@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sandbox  # noqa: E402
@@ -163,6 +164,16 @@ def check_gemini():
     time.sleep(0.4)
 
 
+def home():
+    """Show the lists. The island closes by itself when something happens and no cursor is on it, and they are only drawn while open."""
+    for _ in range(3):
+        where = js("return [document.getElementById('island').dataset.mode, document.getElementById('home').hidden]")
+        if where == ["open", False]:
+            return
+        js("document.getElementById('pill').click()" if where[0] != "open" else "document.getElementById('back').click()")
+        time.sleep(0.4)
+
+
 def check_messages():
     from islet import messages_windows
     from islet.toast_windows import Target
@@ -176,6 +187,10 @@ def check_messages():
     messages_windows.quiet = lambda: False
     hub.messages._fetch = lambda: list(rows)
     hub.messages.open = lambda mid: opened.append(mid[:2])
+    closed, dismiss = [], hub.messages.dismiss
+    messages_windows.UserNotificationListener = mock.MagicMock()  # never the real notifications
+    hub.messages.dismiss = lambda mid: (closed.append(mid[:2]), dismiss(mid))
+    shown = "const b = document.getElementById('pill-close'); return !b.hidden && b.getBoundingClientRect().width"
     pill = "return document.getElementById('pill-text').textContent"
     hub.messages.turn(True)
     time.sleep(1.5)
@@ -184,11 +199,15 @@ def check_messages():
     time.sleep(2)
     check("a new message shows in the pill", js(pill) == "Ana  Almoço hoje? <b>oi</b>", js(pill))
     check("a message does not take the keyboard", island._u.GetForegroundWindow() != win.hwnd)
+    check("it has a small X", js(shown) == 20, js(shown))
     shot("message")
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     check("clicking it shows the message and a reply box", "Almoço hoje? <b>oi</b>" in js(talk) and js("return !document.querySelector('#talk-view .field').hidden") and not opened, js(talk))
     shot("talk")
+    js("window.dispatchEvent(new Event('blur')); document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))")
+    time.sleep(1.2)
+    check("an open message stays when you go elsewhere", js(mode) == "open" and js("return !document.getElementById('talk-view').hidden"))
     js("document.querySelector('#talk-view .bubble').click()")
     time.sleep(0.5)
     check("clicking again opens the app", opened == ["2-"] and js(mode) == "compact", opened)
@@ -212,9 +231,41 @@ def check_messages():
     time.sleep(0.6)
     check("recent messages are listed", js("return document.querySelectorAll('#messages .session').length") == 2)
     shot("messages")
+    js("document.querySelectorAll('#messages .close')[1].click()")
+    time.sleep(1.5)
+    home()
+    check("the X in the list closes one message", closed == ["1-"] and js("return document.querySelectorAll('#messages .session').length") == 1, closed)
+    js("document.querySelector('#messages .session').click()")
+    time.sleep(0.4)
+    js("document.querySelector('#talk-view .close').click()")
+    time.sleep(1.5)
+    check("the X of an open message closes it", closed == ["1-", "2-"] and js(mode) == "compact", closed)
+    rows.append((3, "com.squirrel.Discord.Discord", ["Bia", "nova"], time.time()))
+    time.sleep(2)
+    before = js(pill)
+    js("document.getElementById('pill-close').click()")
+    time.sleep(0.5)
+    check("the X in the pill closes it without opening the island", before.startswith("Bia") and closed[-1] == "3-" and "Bia" not in js(pill) and js(mode) == "compact", [before, closed, js(pill)])
+    js("document.getElementById('pill').click()")
+    time.sleep(0.5)
+    rows.append((4, "com.squirrel.Discord.Discord", ["Caio", "lida"], time.time()))
+    time.sleep(1.5)
     rows.clear()
     time.sleep(1.5)
-    check("read messages disappear", js("return document.querySelectorAll('#messages .session').length") == 0)
+    home()
+    check("a message stays after its notification is gone", "Caio" in js("return document.getElementById('messages').textContent"))
+    shot("kept")
+    count = "return document.querySelectorAll('#sessions .session').length"
+    n = js(count)
+    js("document.querySelector('#sessions .close').click()")
+    time.sleep(0.4)
+    home()
+    check("the X of a session hides it", js(count) == n - 1, [n, js(count)])
+    demo.hook("claude", "d1", "UserPromptSubmit", "/home/demo/api-server", prompt="again")
+    demo.hook("claude", "d9", "UserPromptSubmit", "/home/demo/site", prompt="again")
+    time.sleep(0.6)
+    home()
+    check("it comes back when something happens", js(count) == n, [n, js(count), js(mode), js("return document.getElementById('sessions').textContent")])
     js("document.getElementById('chats').click()")
     time.sleep(0.4)
     shot("messages-settings")
@@ -230,7 +281,7 @@ def check_claude():
     import subprocess as sp
     hook = lambda *a: sp.Popen([str(sandbox.HOOK), "claude", *a], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE)  # noqa: E731
     demo.hook("claude", "d9", "UserPromptSubmit", "/home/demo/site", prompt="Build the page")
-    demo.hook("claude", "d9", "Stop", "/home/demo/site", last_assistant_message="The page is ready.\n\nShall I publish it?")
+    demo.hook("claude", "d9", "Stop", "/home/demo/site", last_assistant_message="The page is ready.\n\n" + "\n".join(f"- point {i}" for i in range(40)) + "\n\nShall I publish it?")
     p = hook("reply")
     p.stdin.write(json.dumps({"session_id": "d9", "hook_event_name": "Stop", "cwd": "/home/demo/site"}).encode())
     p.stdin.close()
@@ -239,6 +290,9 @@ def check_claude():
     time.sleep(0.5)
     text = js("return document.getElementById('talk-view').textContent")
     check("clicking Claude shows its message and a reply box", "Shall I publish it?" in text and js("return !document.querySelector('#talk-view .field').hidden"), text)
+    check("the answer has the room, without your prompt or the folder", "Build the page" not in text and "/home/demo" not in text
+          and js("const b = document.querySelector('#talk-view .bubble').getBoundingClientRect(), f = document.querySelector('#talk-view .field').getBoundingClientRect(), p = document.getElementById('foot').getBoundingClientRect();"
+                 "return b.height > 300 && f.height > 50 && f.bottom <= p.top"), text[:80])
     shot("talk-claude")
     js("const b = document.querySelector('#talk-view textarea'); b.value = 'half'; b.dispatchEvent(new Event('input'))")
     t, out = ask("npm publish")
@@ -294,6 +348,7 @@ def script():
     js("document.querySelector('.ask .allow').click()")
     t.join(3)
     check("Allow reaches the agent", b'"allow"' in out.get("reply", b""), out)
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseleave'))")  # someone's real cursor may be on it
     time.sleep(1)
     check("closes again", js("return document.getElementById('island').dataset.mode") == "compact")
     t, out = ask("\n".join(f"echo step {i}" for i in range(80)) + "\nrm -rf ~")

@@ -53,7 +53,7 @@ On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`
 | Error | The turn failed, for example on a rate limit |
 | Ready | Open, but nothing is running (also after you interrupt it) |
 
-Click a session to see its whole last message, your prompt and its folder. On Windows, click the
+Click a session to see its whole last message. The X hides it until something new happens in it. On Windows, click the
 message again to bring that agent's app or terminal forward.
 
 The island sits at the top of the screen on Linux and 34 pixels below it on Windows, to clear browser

@@ -106,7 +106,7 @@ class Bridge:
         elif op == "phone.revoke":
             hub.pairing.revoke(m["id"])
             self.push("phone")
-        elif op in ("phone.on", "phone.off", "media", "weather", "messages.open", "messages.reply", "session.open", "gemini.ask", "gemini.key", "gemini.page"):
+        elif op in ("phone.on", "phone.off", "media", "weather", "messages.open", "messages.reply", "messages.dismiss", "session.open", "gemini.ask", "gemini.key", "gemini.page"):
             if op.endswith(".open"):
                 self.before = None  # the keyboard goes to the window we open, not back to the last one
             threading.Thread(target=self._slow, args=(op, m), daemon=True).start()
@@ -117,6 +117,8 @@ class Bridge:
             self.hub.kick.set()
         elif op == "messages.open":
             self.hub.messages.open(m["id"])
+        elif op == "messages.dismiss":
+            self.hub.messages.dismiss(m["id"])
         elif op == "messages.reply":
             self._later(self._call, "reply", m["reply"], self.hub.messages.reply(m["id"], m["text"]))
         elif op == "gemini.ask":

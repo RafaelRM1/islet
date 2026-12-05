@@ -1,4 +1,4 @@
-import { AGENTS, CHATS, STATES, askCard, duration, el, icon, keyed, messageRow, now, renderMedia, renderMeters, sessionRow, sessionTime, syncClock, tick, weatherText } from "./core.js"
+import { AGENTS, CHATS, STATES, askCard, closeButton, duration, el, icon, keyed, messageRow, now, renderMedia, renderMeters, sessionRow, sessionTime, syncClock, tick, weatherText } from "./core.js"
 
 const $ = (id) => document.getElementById(id)
 const app = window.webkit?.messageHandlers?.islet ?? window.chrome.webview // WebKitGTK on Linux, WebView2 on Windows
@@ -10,6 +10,7 @@ let status = {}
 let phone = null
 let messages = null // stays null where the system has no such thing
 let gemini = null // the conversation, likewise
+const SHOW = 15 // seconds a notification stays in the pill by itself
 let heard = null // ids of messages already announced
 let news = null // {message, from, until}: the message the pill shows for a moment
 let open = false
@@ -32,11 +33,12 @@ window.islet = {
     const before = new Map(agents.sessions.map((s) => [s.id, s.state]))
     agents = data
     for (const s of data.sessions)
-      if (["finished", "error", "waiting"].includes(s.state) && before.has(s.id) && before.get(s.id) !== s.state) recent = { id: s.id, until: now() + 12 }
+      // News that came in one go can hold a session's whole first turn.
+      if (["finished", "error", "waiting"].includes(s.state) && (before.has(s.id) ? before.get(s.id) !== s.state : s.turnEnded && now() - s.turnEnded < 5)) recent = { id: s.id, until: now() + SHOW }
     const fresh = data.requests.filter((r) => !seen.has(r.id))
     seen = new Set(data.requests.map((r) => r.id))
-    if (fresh.length && drafting()) {
-      // Never pull the page from under someone who is typing; the reply view says a request is waiting.
+    if (fresh.length && (view === "talk" || drafting())) {
+      // An open message stays until it is closed, opened or answered. It says that a request is waiting.
     } else if (fresh.length) {
       if (view !== "home") show("home")
       setOpen(true)
@@ -72,7 +74,7 @@ window.islet = {
     gemini = data
     const last = data.turns.at(-1)
     if (before?.busy && !data.busy && last?.from === "gemini" && !(open && view === "gemini") && !messages?.quiet)
-      news = { message: { id: `gemini-${data.turns.length}-${now()}`, app: "gemini", who: "Gemini", text: last.text, local: true }, from: now(), until: now() + 8 }
+      news = { message: { id: `gemini-${data.turns.length}-${now()}`, app: "gemini", who: "Gemini", text: last.text, local: true }, from: now(), until: now() + SHOW }
     if (view === "gemini") updateGemini(before)
     render()
   },
@@ -82,7 +84,7 @@ window.islet = {
       // Those already there when this was turned on are not news.
       const fresh = heard && !data.quiet ? data.items.filter((m) => !heard.has(m.id)) : []
       heard = new Set(data.items.map((m) => m.id))
-      if (fresh.length) news = { message: fresh[0], from: now(), until: now() + 8 }
+      if (fresh.length) news = { message: fresh[0], from: now(), until: now() + SHOW }
     } else if (!data.on) heard = null
     // Read or dismissed elsewhere: stop showing it.
     if (news && !news.message.local && !data.items.some((m) => m.id === news.message.id)) news = null
@@ -166,17 +168,55 @@ const decide = async (id, decision, answers) => ((await ask("decide", { id, deci
 // Text boxes inside a request take the keyboard only when you click them.
 $("asks").addEventListener("focusin", (e) => e.target.matches("input") && post("focus", { on: true }))
 
+// Sessions you closed with the X, as they were then. One comes back when something new happens in it.
+const closed = new Map()
+const stamp = (s) => `${s.state} ${s.turnStarted} ${s.turnEnded}`
+const isClosed = (s) => s.state !== "permission" && closed.get(s.id) === stamp(s)
+const visible = () => agents.sessions.filter((s) => !isClosed(s))
+function closeSession(id) {
+  const s = agents.sessions.find((x) => x.id === id)
+  if (s) closed.set(id, stamp(s))
+  if (recent?.id === id) recent = null
+}
+
 function headline() {
-  const live = agents.sessions.filter((s) => !s.ended)
+  const live = visible().filter((s) => !s.ended)
   const pick = (state) => live.find((s) => s.state === state)
   return pick("permission") || (recent && now() < recent.until && live.find((s) => s.id === recent.id)) || pick("waiting") || pick("error") || pick("working") || null
 }
+
+// Take a message away, here and from Windows' own list.
+function dismiss(message) {
+  if (news?.message.id === message.id) news = null
+  if (message.local) return
+  if (messages) messages = { ...messages, items: messages.items.filter((m) => m.id !== message.id) }
+  post("messages.dismiss", { id: message.id })
+}
+
+// The agent session the pill shows only because something just happened in it.
+const currentRecent = () => {
+  const s = headline()
+  return s && s.state !== "permission" && recent && now() < recent.until && recent.id === s.id ? s : null
+}
+
+$("pill-close").append(icon("close", 11))
+$("pill-close").addEventListener("click", () => {
+  const shown = currentNews()
+  if (shown) dismiss(shown.message)
+  else closeSession(recent.id)
+  render()
+})
 
 // A request from an agent outranks a message.
 const currentNews = () => (news && now() < news.until && headline()?.state !== "permission" ? news : null)
 
 function renderPill() {
   const shown = currentNews()
+  const closable = !open && Boolean(shown || currentRecent())
+  // It does not run away from a cursor that is on it.
+  if (closable && hovering) (shown ?? recent).until = Math.max((shown ?? recent).until, now() + 4)
+  $("pill-close").hidden = !closable
+  $("pill").classList.toggle("closing", closable)
   if (shown) {
     const m = shown.message
     const pill = $("pill")
@@ -192,7 +232,7 @@ function renderPill() {
     return 400
   }
   const s = headline()
-  const live = agents.sessions.filter((x) => !x.ended)
+  const live = visible().filter((x) => !x.ended)
   const others = live.filter((x) => x !== s).slice(0, 4)
   const pill = $("pill")
   const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -235,9 +275,11 @@ function render() {
     $("chats").hidden = view !== "home" || !messages
     if (view === "home") {
       keyed($("asks"), agents.requests, (r) => askCard(r, decide))
-      keyed($("sessions"), agents.sessions, (s, previous) => sessionRow(s, previous, (session) => talk({ session })))
-      keyed($("messages"), messages?.items ?? [], messageRow((message) => talk({ message })))
-      $("empty").hidden = agents.sessions.length > 0
+      const sessions = visible()
+      keyed($("sessions"), sessions, (s) => el("div", { class: "closable" }, sessionRow(s, null, (session) => talk({ session })),
+        closeButton(`Close ${s.project}`, () => (closeSession(s.id), render()))))
+      keyed($("messages"), messages?.items ?? [], messageRow((message) => talk({ message }), (message) => (dismiss(message), render())))
+      $("empty").hidden = sessions.length > 0 || Boolean(messages?.items.length)
       renderMeters($("meters"), status.system)
       renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`)
     }
@@ -293,13 +335,18 @@ function talk({ message, session }) {
     setOpen(false)
   }
   const bubble = el(windows ? "button" : "div", { class: "bubble", type: windows && "button", title: windows && `Open ${name}`, onclick: windows && openApp })
-  const asked = el("p", { class: "hint", hidden: true })
-  talking = { key, message, session: session?.id, name, windows, status, hint, waiting, box, send, field, bubble, asked, busy: false }
+  talking = { key, message, session: session?.id, name, windows, status, hint, waiting, box, send, field, bubble, busy: false }
   const agent = message ? message.app : session.agent
   $("talk-view").replaceChildren(
-    el("div", { class: "talk-top" }, el("span", { class: agent }, icon(agent, 18)), el("div", {}, el("h2", { text: message ? message.who : session.project }), el("div", { class: "from", text: message ? name : `${name}, ${session.cwd}` })),
-      windows && el("button", { class: "soft", type: "button", text: `Open ${name}`, onclick: openApp })),
-    asked, bubble, field, hint, status, waiting)
+    el("div", { class: "talk-top" }, el("span", { class: agent }, icon(agent, 18)), el("div", {}, el("h2", { text: message ? message.who : session.project }), el("div", { class: "from", text: name })),
+      el("div", { class: "actions" }, windows && el("button", { class: "soft", type: "button", text: `Open ${name}`, onclick: openApp }),
+        closeButton(`Close this ${message ? "message" : "session"}`, () => {
+          drafts.delete(key)
+          if (message) dismiss(message)
+          else closeSession(session.id)
+          setOpen(false)
+        }))),
+    bubble, field, hint, status, waiting)
   box.addEventListener("input", () => {
     drafts.set(key, box.value)
     updateTalk()
@@ -330,8 +377,6 @@ function updateTalk() {
     const s = agents.sessions.find((x) => x.id === t.session)
     const text = s?.message || (s ? s.activity || "No message yet." : "This session was closed.")
     if (t.bubble.textContent !== text) t.bubble.textContent = text
-    t.asked.hidden = !s?.prompt
-    t.asked.textContent = s?.prompt ? `You asked: ${s.prompt}` : ""
     can = Boolean(s?.canReply)
     t.hint.textContent = can
       ? "Enter sends it to this session. Shift+Enter starts a new line."
@@ -369,8 +414,8 @@ $("talk-view").addEventListener("submit", async (e) => {
   if (talking === t && view === "talk") updateTalk()
 })
 
-// Going to another window puts the island away, unless something is half written.
-window.addEventListener("blur", () => setTimeout(() => ((view === "talk" && !talking.busy) || (view === "gemini" && gemini?.key)) && !document.hasFocus() && !hovering && !drafting() && setOpen(false), 150))
+// Going to another window puts Gemini away, unless something is half written. An open message stays.
+window.addEventListener("blur", () => setTimeout(() => view === "gemini" && gemini?.key && !document.hasFocus() && !hovering && !drafting() && setOpen(false), 150))
 
 // ---------------------------------------------------------------- Gemini
 let talkingTo = null // the parts of the page that change while it is open

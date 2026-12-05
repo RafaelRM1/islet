@@ -1,6 +1,7 @@
 """WhatsApp, Discord and Gemini messages, read from the notifications Windows already shows.
 
-Off until the user turns it on. Nothing is stored, sent to the phone or fetched from either
+Off until the user turns it on. A message stays on the island, in memory, until the user closes,
+opens or answers it, even when its notification is gone. Nothing is written to disk, sent to the phone or fetched from either
 service, and only these apps' notifications are kept. A reply goes out through the
 notification's own reply box, so only where the app offers one: WhatsApp does, Discord does not.
 """
@@ -18,7 +19,7 @@ from . import toast_windows as toast
 # Start of the app's Windows id -> our name for it
 APPS = {"5319275a.whatsappdesktop_": "whatsapp", "com.squirrel.discord.": "discord", "com.google.gemini.windows": "gemini"}
 KEEP = 20
-REMEMBER = 3600  # seconds a message can still be answered after its notification is gone
+REMEMBER = 12 * 3600  # seconds a message can still be answered after its notification is gone
 MAX_REPLY = 4000
 ACCEPTS_NOTIFICATIONS = 5
 
@@ -51,6 +52,9 @@ class Messages:
         self.config = config
         self.listeners = []
         self.state = {"on": False, "allowed": True, "ready": False, "quiet": False, "items": []}
+        self.lock = threading.Lock()
+        self.kept = {}     # message id -> what the page shows
+        self.closed = set()  # ids the user is done with, while Windows still lists them
         self.targets = {}  # message id -> (notification id, toast.Target, last seen)
         self.kick = threading.Event()
 
@@ -64,6 +68,9 @@ class Messages:
     def _loop(self):
         while True:
             on = self.config.get("messages")["on"]
+            if not on:
+                with self.lock:
+                    self.kept, self.targets = {}, {}
             state = self._read() if on else {"on": False, "allowed": True, "ready": False, "quiet": False, "items": []}
             if state != self.state:
                 self.state = state
@@ -80,19 +87,32 @@ class Messages:
             return {**self.state, "on": True}
         if found is None:
             return {"on": True, "allowed": False, "ready": False, "quiet": False, "items": []}
-        items, now = [], time.time()
-        for key, app_id, texts, at in found:
-            app = which(app_id)
-            texts = [t for t in texts if t and t.strip()]
-            if app and texts:
+        now, listed = time.time(), set()
+        with self.lock:
+            for key, app_id, texts, at in found:
+                app = which(app_id)
+                texts = [t for t in texts if t and t.strip()]
+                if not app or not texts:
+                    continue
                 mid = f"{key}-{at:.0f}"
-                target = self.targets[mid][1] if mid in self.targets else self._target(key, app_id)
+                listed.add(mid)
+                if mid in self.closed or mid in self.kept:
+                    continue
+                item = {"id": mid, "app": app, "who": clean(texts[0], 80), "text": clean(" ".join(texts[1:]), 2000), "at": at}
+                # Some apps post the same message again under another number.
+                if any(all(item[k] == m[k] for k in ("app", "who", "text")) and abs(at - m["at"]) < 5 for m in self.kept.values()):
+                    continue
+                target = self._target(key, app_id)
                 self.targets[mid] = (key, target, now)
-                items.append({"id": mid, "app": app, "who": clean(texts[0], 80), "text": clean(" ".join(texts[1:]), 2000), "at": at,
-                              "canReply": bool(target.reply)})
-        self.targets = {m: t for m, t in self.targets.items() if now - t[2] < REMEMBER}
-        items.sort(key=lambda m: -m["at"])
-        return {"on": True, "allowed": True, "ready": True, "quiet": quiet(), "items": items[:KEEP]}
+                self.kept[mid] = {**item, "canReply": bool(target.reply)}
+            self.closed &= listed
+            items = sorted(self.kept.values(), key=lambda m: -m["at"])[:KEEP]
+            self.kept = {m["id"]: m for m in items}
+            # What was closed can still be open on the page for a while.
+            self.targets = {m: t for m, t in self.targets.items() if m in self.kept or now - t[2] < REMEMBER}
+            # Still listed by Windows but pushed out by newer ones: not news when there is room again.
+            self.closed |= listed - set(self.kept)
+        return {"on": True, "allowed": True, "ready": True, "quiet": quiet(), "items": items}
 
     @staticmethod
     def _fetch():
@@ -118,6 +138,20 @@ class Messages:
     def open(self, mid):
         if mid in self.targets:
             toast.open_app(self.targets[mid][1])
+            self.dismiss(mid)
+
+    def dismiss(self, mid):
+        """Forget a message, and take its notification away from Windows too."""
+        with self.lock:
+            if mid not in self.targets:
+                return
+            if self.kept.pop(mid, None):
+                self.closed.add(mid)
+        try:
+            UserNotificationListener.current.remove_notification(self.targets[mid][0])
+        except OSError:  # already gone
+            pass
+        self.kick.set()
 
     def reply(self, mid, text):
         """Hand the user's text to the app. Returns what went wrong, or None."""
@@ -132,11 +166,7 @@ class Messages:
         except OSError:
             return "The app did not take the reply. Open it and check before sending again."
         self.targets[mid] = (key, toast.Target(target.app_id, target.launch), time.time())  # one reply per notification
-        try:
-            UserNotificationListener.current.remove_notification(key)
-        except OSError:
-            pass
-        self.kick.set()
+        self.dismiss(mid)
         return None
 
     @staticmethod

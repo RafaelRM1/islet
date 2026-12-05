@@ -9,6 +9,13 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #island[data-mode=open] #pill { opacity: 0; pointer-events: none; }
 #pill:focus-visible { outline-offset: -3px; border-radius: 19px; }
 #pill.bare { display: block; text-align: center; padding: 0; }
+.close { width: 20px; height: 20px; border-radius: 50%; padding: 0; display: grid; place-items: center; color: var(--dim); flex: none; }
+.close:hover { background: var(--raise-2); color: var(--text); }
+#pill-close { position: absolute; top: 9px; right: 11px; }
+#pill.closing { padding-right: 40px; }
+.closable { position: relative; }
+.closable .session { padding-right: 38px; }
+.closable .close { position: absolute; top: 9px; right: 8px; }
 #pill-left { display: flex; gap: 7px; align-items: center; }
 #pill-left .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--state); }
 #pill-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 550; text-align: left; }
@@ -37,18 +44,20 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #apps img { width: 100%; height: 100%; display: block; }
 #empty { color: var(--dim); padding: 14px 12px; }
 #widgets { border-top: 1px solid var(--line); padding: 12px 12px 2px; display: flex; flex-direction: column; gap: 12px; flex: none; }
-#talk-view { user-select: none; -webkit-user-select: none; }
+/* The message gets the room: it alone scrolls, and nothing else gives way to it. */
+#talk-view { user-select: none; -webkit-user-select: none; overflow: hidden; min-height: 0; }
+#talk-view > :not(.bubble) { flex: none; }
 .talk-top { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; column-gap: 10px; align-items: start; }
 .talk-top h2 { overflow-wrap: anywhere; }
 .talk-top .from { color: var(--dim); font-size: .88em; overflow-wrap: anywhere; }
-#talk-view .bubble { display: block; width: 100%; text-align: left; background: var(--raise); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; max-height: 300px; overflow: auto; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+#talk-view .bubble { display: block; width: 100%; text-align: left; background: var(--raise); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; flex: 0 1 auto; min-height: 46px; max-height: 420px; overflow: auto; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 #talk-view .bubble:hover { background: var(--raise-2); }
 #talk-view textarea, #gemini-view textarea { flex: 1; resize: none; height: 62px; font: inherit; color: inherit; background: var(--raise); border: 1px solid var(--line); border-radius: 14px; padding: 9px 12px; }
 #talk-view textarea:focus-visible, #gemini-view textarea:focus-visible { outline: 2px solid var(--working); outline-offset: 1px; }
 #talk-view .field, #gemini-view .field { align-items: flex-end; }
 #talk-view .solid:disabled, #gemini-view .solid:disabled { opacity: .45; cursor: default; }
 #gemini-view { overflow: hidden; }
-.talk-top .actions { display: flex; gap: 8px; }
+.talk-top .actions { display: flex; gap: 8px; align-items: center; }
 .turns { display: flex; flex-direction: column; gap: 8px; overflow: auto; max-height: 360px; overscroll-behavior: contain; }
 .turns:empty { display: none; }
 .turns div { max-width: 86%; padding: 9px 13px; border-radius: 16px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--raise); align-self: flex-start; }
