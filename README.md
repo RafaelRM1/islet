@@ -89,6 +89,23 @@ minutes. Change that under `hold_seconds` in `~/.config/islet/config.json`
 If Islet is not running, the agents behave as if it was not installed. It never allows anything
 on its own.
 
+## Discord servers and calls (Windows)
+
+Between the row of apps and the player, the island can show your Discord servers. Click one to see its
+channels: a text channel opens in Discord, and a voice channel joins the call. While you are in a call,
+the island shows the channel, who is in it and who is speaking, with buttons for your microphone, your
+sound and leaving.
+
+Islet talks to the Discord app on this computer through its local RPC, as an application of your own:
+
+1. Create an application in the [Discord Developer Portal](https://discord.com/developers/applications).
+2. On its OAuth2 page, copy the Client ID, reset and copy the Client Secret, and add `http://127.0.0.1` under
+   Redirects.
+3. Click Discord at the bottom of the island and paste both. Discord asks you once to allow Islet.
+
+Without Discord's approval, only the application's owner and its testers (up to 50) can use it. Islet never
+uses your account's token.
+
 ## iPhone
 
 Phone access is off until you turn it on: open the island, choose **iPhone**, pick a network, then
@@ -152,10 +169,13 @@ working until Claude Code reports that it is idle, about a minute later.
   notifications already on the computer, stay in memory and never go to the phone. On Windows, a reply is handed to
   the app through its own notification, only when you send it. On Linux, WhatsApp is read from Ferdium's
   notifications by watching the session bus, and a click opens the app to answer there.
-- Islet makes two kinds of internet request, each only after you set it up. The weather goes to
+- Islet makes three kinds of internet request, each only after you set it up. The weather goes to
   [Open-Meteo](https://open-meteo.com) with your city's coordinates rounded to about 1 km. On Windows, what
   you write to Gemini goes to Google with your own API key, which is stored encrypted. Google is asked not to
   store the conversation, but on its free plan it may use it to improve its products, and people may read it.
+  Also on Windows, the Discord area exchanges its permission with discord.com, using your application's
+  secret and a refresh token, both stored encrypted. Names of servers, channels and people stay in memory and
+  never go to the phone.
 - Programs running as your user, including an agent you let run freely, could tamper with Islet's
   files like any others of yours. Islet is a convenient place to answer, not a sandbox.
 
@@ -194,6 +214,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | Apps from the menu, WhatsApp through Ferdium, windows with libwnck (`apps_linux.py`) | `apps_windows.py` |
 | Clicking the player shows the page or app that plays | MPRIS Raise | UI Automation finds the browser tab (`playing_windows.py`) |
 | Talking to Gemini on the island | No | `gemini.py`, `secret.py` |
+| Discord servers, channels and calls | No | The Discord app's local RPC (`discord_rpc.py`) |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 
 Everything else is shared.

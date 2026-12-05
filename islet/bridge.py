@@ -25,6 +25,8 @@ class Bridge:
             hub.messages.listeners.append(lambda: self.push("messages"))
         if hub.gemini:
             hub.gemini.listeners.append(lambda: self.push("gemini"))
+        if hub.discord:
+            hub.discord.listeners.append(lambda: self.push("discord"))
 
     def top(self):
         value = self.hub.config.get("top")
@@ -46,7 +48,7 @@ class Bridge:
         self.queued.discard(kind)
         if self.ready:
             data = {"agents": self.hub.agents, "status": lambda: self.hub.status, "phone": self._phone, "messages": lambda: self.hub.messages.state,
-                    "gemini": lambda: self.hub.gemini.state()}[kind]()
+                    "gemini": lambda: self.hub.gemini.state(), "discord": lambda: self.hub.discord.state()}[kind]()
             self._call(kind, data)
 
     def _call(self, name, *args):
@@ -71,7 +73,7 @@ class Bridge:
         op, hub = m["op"], self.hub
         if op == "ready":
             self.ready = True
-            for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else []), *(["gemini"] if hub.gemini else [])):
+            for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else []), *(["gemini"] if hub.gemini else []), *(["discord"] if hub.discord else [])):
                 self.push(kind)
         elif op == "shape":
             self._shape(m["rect"])
@@ -97,6 +99,20 @@ class Bridge:
             hub.gemini.start_over()
         elif op == "gemini.forget":
             hub.gemini.forget_key()
+        elif op == "discord.turn":
+            hub.discord.turn(m["on"])
+        elif op == "discord.forget":
+            hub.discord.forget()
+        elif op == "discord.retry":
+            hub.discord.retry()
+        elif op == "discord.guild":
+            hub.discord.pick_guild(m["id"])
+        elif op == "discord.join":
+            hub.discord.join(m["id"])
+        elif op == "discord.leave":
+            hub.discord.leave()
+        elif op == "discord.toggle":
+            hub.discord.toggle(m["what"])
         elif op == "phone.look":
             self.push("phone")
         elif op == "phone.code":
@@ -106,7 +122,8 @@ class Bridge:
         elif op == "phone.revoke":
             hub.pairing.revoke(m["id"])
             self.push("phone")
-        elif op in ("phone.on", "phone.off", "media", "media.open", "weather", "messages.open", "messages.reply", "messages.dismiss", "session.open", "gemini.ask", "gemini.key", "gemini.page"):
+        elif op in ("phone.on", "phone.off", "media", "media.open", "weather", "messages.open", "messages.reply", "messages.dismiss", "session.open", "gemini.ask", "gemini.key", "gemini.page",
+                    "discord.setup", "discord.portal", "discord.open"):
             if op.endswith(".open"):
                 self._before_opening()  # the keyboard goes to the window we open, not back to the last one
             threading.Thread(target=self._slow, args=(op, m), daemon=True).start()
@@ -134,6 +151,14 @@ class Bridge:
         elif op == "gemini.page":
             from . import gemini
             webbrowser.open(gemini.KEY_PAGE)
+        elif op == "discord.setup":
+            self._later(self._call, "reply", m["reply"], self.hub.discord.setup(m["id"], m["secret"]))
+        elif op == "discord.portal":
+            from . import discord_rpc
+            webbrowser.open(discord_rpc.PORTAL)
+        elif op == "discord.open":
+            from . import discord_rpc
+            discord_rpc.open_link(self.hub.discord.link(str(m["id"])))
         elif op == "session.open":
             self._later(self._call, "reply", m["reply"], self.hub.open_session(m["id"]))
         elif op == "weather":
