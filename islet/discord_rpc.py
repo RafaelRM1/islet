@@ -30,6 +30,8 @@ SCOPES = ["rpc", "identify", "rpc.voice.read", "rpc.voice.write"]
 TEXT, VOICE = {0, 5, 15}, {2, 13}  # text, announcements, forums; voice and stage channels
 CALL_EVENTS = ("VOICE_STATE_CREATE", "VOICE_STATE_UPDATE", "VOICE_STATE_DELETE", "SPEAKING_START", "SPEAKING_STOP")
 RETRY = 5          # seconds between looks for the Discord app
+ROOMS_EVERY = 4    # seconds between looks at who is in the open server's voice channels
+MAX_ROOMS = 40     # voice channels looked at in one server
 AUTHORIZE_WAIT = 180
 
 
@@ -167,12 +169,14 @@ class Discord:
         self.reload_call = False
         self.started = False
         self.generation = self.connected = 0  # settings changed since the connection was made: start it again
+        self.looking = lambda: True  # whether someone can see the island; the hub says
         self._clear()
 
     def _clear(self):
         self.status, self.error = "off", None
         self.guilds, self.guild, self.channels = [], None, []
         self.call, self.speaking = None, set()
+        self.rooms, self.rooms_at = {}, 0  # voice channel id -> people in it, for the open server
         self.mute = self.deaf = False
 
     # -- what the page sees -------------------------------------------------
@@ -183,8 +187,14 @@ class Discord:
             if self.call and ready:
                 call = {**{k: self.call[k] for k in ("id", "name", "guild")},
                         "people": [{**p, "speaking": p["id"] in self.speaking} for p in self.call["people"].values()]}
+            channels = []
+            for c in self.channels if ready else []:
+                if c["kind"] == "voice":
+                    # The call you are in is followed live; the others are looked at every few seconds.
+                    c = {**c, "people": call["people"] if call and call["id"] == c["id"] else self.rooms.get(c["id"], [])}
+                channels.append(c)
             return {"on": on, "setup": self._has_setup(), "status": self.status if on else "off", "error": self.blocked or self.error,
-                    "guilds": self.guilds if ready else [], "guild": self.guild, "channels": self.channels if ready else [],
+                    "guilds": self.guilds if ready else [], "guild": self.guild, "channels": channels,
                     "call": call, "mute": self.mute, "deaf": self.deaf}
 
     def _changed(self):
@@ -322,6 +332,9 @@ class Discord:
                 self._event(self.pipe.read()[1])
             if self.reload_call:
                 self._load_call()
+                self.rooms_at = 0  # someone moved: look at the other channels now too
+            if self.guild and self.looking() and time.monotonic() - self.rooms_at > ROOMS_EVERY:
+                self._look_at_rooms()
             try:
                 kind, value = self.jobs.get(timeout=0.08)
             except queue.Empty:
@@ -441,17 +454,31 @@ class Discord:
                 (self.speaking.add if evt == "SPEAKING_START" else self.speaking.discard)(who)
             self._changed()
 
+    def _look_at_rooms(self):
+        """Who is in each voice channel of the open server. Discord tells this only when asked, channel by channel."""
+        self.rooms_at = time.monotonic()
+        guild, rooms = self.guild, {}
+        for c in [c for c in self.channels if c["kind"] == "voice"][:MAX_ROOMS]:
+            try:
+                found = self._call("GET_CHANNEL", {"channel_id": c["id"]})
+            except Problem:
+                continue  # a channel Discord will not describe stays without names
+            rooms[c["id"]] = [person(vs) for vs in (found.get("voice_states") or [])[:99]]
+        if guild == self.guild and rooms != self.rooms:
+            self._set(rooms=rooms)
+
     def _do(self, kind, value):
         if kind == "guild":
             if self.guild == value:
-                return self._set(guild=None, channels=[])
+                return self._set(guild=None, channels=[], rooms={})
             if not any(g["id"] == value for g in self.guilds):
                 return
             found = self._call("GET_CHANNELS", {"guild_id": value}).get("channels", [])
             channels = [{"id": str(c["id"]), "name": str(c.get("name", ""))[:100], "kind": "voice" if c.get("type") in VOICE else "text"}
                         for c in found if c.get("type") in TEXT | VOICE]
             channels.sort(key=lambda c: c["kind"] == "voice")  # text first, then voice, each in Discord's order
-            self._set(guild=value, channels=channels, error=None)
+            self._set(guild=value, channels=channels, rooms={}, error=None)
+            self._look_at_rooms()
         elif kind == "join":
             if any(c["id"] == value and c["kind"] == "voice" for c in self.channels):
                 self._call("SELECT_VOICE_CHANNEL", {"channel_id": value, "force": True}, timeout=30)

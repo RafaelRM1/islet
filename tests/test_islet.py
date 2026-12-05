@@ -575,6 +575,9 @@ class Discord(unittest.TestCase):
         retry = mock.patch.object(dr, "RETRY", 0.05)
         retry.start()
         self.addCleanup(retry.stop)
+        rooms = mock.patch.object(dr, "ROOMS_EVERY", 0.2)
+        rooms.start()
+        self.addCleanup(rooms.stop)
         self.app = FakeDiscord()
         config = hubmod.Config()
         config.set("discord", {"on": False, "client_id": None})
@@ -614,8 +617,15 @@ class Discord(unittest.TestCase):
             self.assertNotIn(word.encode(), kept if WINDOWS else b"", "kept encrypted")
         self.assertNotIn("access-1", kept.decode(errors="replace"), "the access token is never written down")
 
+        app.rooms["22"] = [{"user": {"id": "7", "username": "caio"}, "voice_state": {"self_mute": True}}]
         d.pick_guild("11")
         self.until(lambda: d.state()["guild"] == "11", "opens a server")
+        sala = lambda: next(c for c in d.state()["channels"] if c["name"] == "Sala")  # noqa: E731
+        self.until(lambda: [p["name"] for p in sala()["people"]] == ["caio"], "shows who is in a voice channel")
+        self.assertTrue(sala()["people"][0]["muted"])
+        self.assertNotIn("people", d.state()["channels"][0], "text channels have no one in them")
+        app.rooms["22"].append({"user": {"id": "8", "username": "duda"}, "voice_state": {}})
+        self.until(lambda: len(sala()["people"]) == 2, "notices someone arriving, every few seconds")
         self.assertEqual([(c["name"], c["kind"]) for c in d.state()["channels"]], [("geral", "text"), ("avisos", "text"), ("Sala", "voice")])
         self.assertEqual(d.link("21"), "discord://-/channels/11/21")
         self.assertIsNone(d.link("22"), "a voice channel is joined, not opened")
@@ -625,6 +635,7 @@ class Discord(unittest.TestCase):
         self.until(lambda: d.state()["call"], "follows the call")
         call = d.state()["call"]
         self.assertEqual((call["name"], call["guild"]), ("Sala", "Clube dos Campeões"))
+        self.assertEqual(sala()["people"], call["people"], "the call you are in is shown live under its channel")
         self.assertEqual([(p["name"], p["muted"]) for p in call["people"]], [("Ana", True), ("Bia", False)])
         self.assertEqual(app.cmds().count("SELECT_VOICE_CHANNEL"), 1)
         self.assertIn(("SUBSCRIBE", "SPEAKING_START", "22"), [(x.get("cmd"), x.get("evt"), x["args"].get("channel_id")) for op, x in app.sent if op == 1])

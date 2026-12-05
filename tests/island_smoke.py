@@ -288,6 +288,8 @@ def check_discord():
     from fake_discord import FakeDiscord
     from islet import discord_rpc
     app, opened = FakeDiscord(), []
+    app.channels["11"][1:1] = [{"id": str(100 + i), "name": f"canal-{i}", "type": 0} for i in range(14)]  # enough to scroll
+    app.rooms["22"] = [{"user": {"id": "7", "username": "caio"}, "voice_state": {"self_mute": True}}]
     hub.discord.transport = app
     discord_rpc.exchange = lambda cid, secret, form: {"access_token": "a", "refresh_token": "r"}
     discord_rpc.open_link = opened.append
@@ -307,14 +309,23 @@ def check_discord():
     js("document.querySelector('#discord .guild').click()")
     time.sleep(0.6)
     channels = "return [...document.querySelectorAll('#discord .channel')].map(b => b.textContent)"
-    check("a server shows its channels", js(channels) == ["geral", "avisos", "Sala"], js(channels))
+    check("a server shows its channels", js(channels) == ["geral", *(f"canal-{i}" for i in range(14)), "avisos", "Sala"], js(channels))
+    room = "return [...document.querySelectorAll('#discord .voice .member .name')].map(p => p.textContent)"
+    check("who is in a voice channel shows under it", js(room) == ["caio"] and js("return document.querySelectorAll('#discord .member svg mask').length") == 1, js(room))
+    js("const c = document.querySelector('#discord .channels'); c.scrollTop = 1e6; c.mark = 1")
+    time.sleep(0.3)
+    bottom = js("return document.querySelector('#discord .channels').scrollTop")
+    check("the channels scroll", bottom > 50, bottom)
     js("[...document.querySelectorAll('#discord .channel')].find(b => b.textContent === 'Sala').click()")
     time.sleep(0.8)
     check("joining a voice channel shows the call", "Sala" in js("return document.querySelector('#discord .call')?.textContent ?? ''")
           and js("return [...document.querySelectorAll('#discord .who')].map(p => p.textContent)") == ["Ana", "Bia"], js(area))
     app.emit("SPEAKING_START", {"user_id": "2"})
     time.sleep(0.6)
-    check("who is speaking stands out", js("return [...document.querySelectorAll('#discord .who.speaking')].map(p => p.textContent)") == ["Bia"])
+    check("who is speaking stands out", js("return [...document.querySelectorAll('#discord .who.speaking')].map(p => p.textContent)") == ["Bia"]
+          and js("return [...document.querySelectorAll('#discord .member.speaking .name')].map(p => p.textContent)") == ["Bia"])
+    check("someone speaking does not rebuild the list or move its scroll", js("const c = document.querySelector('#discord .channels'); return [c.mark, c.scrollTop]") == [1, bottom],
+          js("const c = document.querySelector('#discord .channels'); return [c.mark, c.scrollTop]"))
     shot("discord-call")
     js("document.querySelector('#discord .round[aria-pressed]').click()")
     time.sleep(0.6)
@@ -330,7 +341,7 @@ def check_discord():
     check("turning it on again brings back the microphone as it was", js(pressed) == ["true", "false"], js(pressed))
     js("document.querySelector('#discord .leave').click()")
     time.sleep(0.8)
-    check("leaving ends the call here", js("return !document.querySelector('#discord .call')"), js(area))
+    check("leaving ends the call here", js("return document.querySelector('#discord .call').hidden"), js(area))
     js("document.querySelector('#discord .channel').click()")
     time.sleep(0.5)
     check("a text channel opens in Discord", opened == ["discord://-/channels/11/21"], opened)

@@ -645,28 +645,41 @@ function initials(name) {
   return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2)).toUpperCase()
 }
 
+// Each part is redrawn only when its own data changes, so a list being scrolled is never rebuilt under the
+// cursor, and someone starting to speak touches nothing but the names.
+function part(slot, data, build) {
+  const json = JSON.stringify(data)
+  if (slot.json === json) return
+  slot.json = json
+  const children = data === null ? [] : build()
+  slot.replaceChildren(...children)
+  slot.hidden = !children.length
+}
+
+const mutedMark = (p) => (p.deafened ? icon("headset-off", 12) : p.muted ? icon("mic-off", 12) : null)
+
 function renderDiscord() {
   const box = $("discord")
   const d = discord
   box.hidden = !d?.on
-  if (box.hidden) return (box.json = "")
-  const json = JSON.stringify(d)
-  if (box.json === json) return
-  box.json = json
-  const scroll = box.querySelector(".channels")?.scrollTop ?? 0
-  const guildsLeft = box.querySelector(".guilds")?.scrollLeft ?? 0
-  const settings = (text) => el("button", { class: "soft", type: "button", text, onclick: () => show("discord") })
-  if (d.status !== "ready") {
-    const text = d.status === "setup" ? "Discord needs your application's ID and secret." : d.error || DISCORD_WAIT[d.status] || "Discord is off."
-    return box.replaceChildren(el("div", { class: "discord-note" }, el("span", { class: "discord" }, icon("discord", 16)), el("span", { text }),
-      d.status === "setup" || d.error ? settings(d.status === "setup" ? "Set up" : "Settings") : null))
+  if (box.hidden) return
+  if (!box.slots) {
+    box.slots = { note: el("div", { class: "discord-note" }), call: el("div", { class: "call" }), guilds: el("div", { class: "guilds", role: "list" }),
+      channels: el("div", { class: "channels" }), error: el("p", { class: "warn" }) }
+    box.replaceChildren(...Object.values(box.slots))
   }
-  const parts = []
-  const c = d.call
-  if (c) {
+  const { note, call, guilds, channels, error } = box.slots
+  const ready = d.status === "ready"
+  part(note, ready ? null : [d.status, d.error], () => {
+    const text = d.status === "setup" ? "Discord needs your application's ID and secret." : d.error || DISCORD_WAIT[d.status] || "Discord is off."
+    return [el("span", { class: "discord" }, icon("discord", 16)), el("span", { text }),
+      d.status === "setup" || d.error ? el("button", { class: "soft", type: "button", text: d.status === "setup" ? "Set up" : "Settings", onclick: () => show("discord") }) : null].filter(Boolean)
+  })
+  const c = ready ? d.call : null
+  part(call, c && [c, d.mute, d.deaf], () => {
     const control = (label, name, on, what) =>
       el("button", { class: `round${on ? " on" : ""}`, type: "button", "aria-label": label, "aria-pressed": String(on), title: label, onclick: () => post("discord.toggle", { what }) }, icon(name, 18))
-    parts.push(el("div", { class: "call" },
+    return [
       el("div", { class: "call-top" }, el("span", { class: "discord" }, icon("speaker", 16)),
         el("div", { class: "call-name" }, el("strong", { text: c.name }), c.guild ? el("span", { class: "sub", text: c.guild }) : null),
         el("div", { class: "call-controls" },
@@ -674,28 +687,29 @@ function renderDiscord() {
           control(d.deaf ? "Turn your sound back on" : "Turn off your sound", d.deaf ? "headset-off" : "headset", d.deaf, "deaf"),
           el("button", { class: "round leave", type: "button", "aria-label": "Leave the call", title: "Leave the call", onclick: () => post("discord.leave") }, icon("hangup", 18)))),
       el("div", { class: "people" }, ...c.people.map((p) =>
-        el("span", { class: `who${p.speaking ? " speaking" : ""}`, title: p.muted ? `${p.name} (muted)` : p.name },
-          p.name, p.deafened ? icon("headset-off", 12) : p.muted ? icon("mic-off", 12) : null)))))
-  }
-  if (!d.guilds.length) parts.push(el("p", { class: "hint", text: "Discord lists no servers for this account." }))
-  else parts.push(el("div", { class: "guilds", role: "list" }, ...d.guilds.map((g) =>
-    el("button", { class: `guild${d.guild === g.id ? " open" : ""}`, type: "button", role: "listitem", title: g.name, "aria-label": g.name, "aria-expanded": String(d.guild === g.id),
-      onclick: () => post("discord.guild", { id: g.id }) }, initials(g.name)))))
-  if (d.guild) {
-    const name = d.guilds.find((g) => g.id === d.guild)?.name ?? ""
-    parts.push(el("div", { class: "channels", "aria-label": `Channels of ${name}` }, ...(d.channels.length ? d.channels.map((ch) => {
+        el("span", { class: `who${p.speaking ? " speaking" : ""}`, title: p.muted ? `${p.name} (muted)` : p.name }, p.name, mutedMark(p)))),
+    ]
+  })
+  part(guilds, ready ? [d.guilds, d.guild] : null, () => d.guilds.length
+    ? d.guilds.map((g) => el("button", { class: `guild${d.guild === g.id ? " open" : ""}`, type: "button", role: "listitem", title: g.name, "aria-label": g.name,
+        "aria-expanded": String(d.guild === g.id), onclick: () => post("discord.guild", { id: g.id }) }, initials(g.name)))
+    : [el("p", { class: "hint", text: "Discord lists no servers for this account." })])
+  part(channels, ready && d.guild ? [d.guild, d.channels, c?.id] : null, () => {
+    channels.setAttribute("aria-label", `Channels of ${d.guilds.find((g) => g.id === d.guild)?.name ?? ""}`)
+    if (!d.channels.length) return [el("p", { class: "hint", text: "No channels you can see here." })]
+    return d.channels.map((ch) => {
       const voice = ch.kind === "voice"
       const here = c?.id === ch.id
-      return el("button", { class: `channel${here ? " here" : ""}`, type: "button", disabled: here,
+      const button = el("button", { class: `channel${here ? " here" : ""}`, type: "button", disabled: here,
         title: voice ? (here ? "You are in this call" : `Join ${ch.name}`) : `Open #${ch.name} in Discord`,
         onclick: () => voice ? post("discord.join", { id: ch.id }) : (post("discord.open", { id: ch.id }), setOpen(false)) },
         icon(voice ? "speaker" : "hash", 14), el("span", { text: ch.name }))
-    }) : [el("p", { class: "hint", text: "No channels you can see here." })])))
-  }
-  if (d.error) parts.push(el("p", { class: "warn", text: d.error }))
-  box.replaceChildren(...parts)
-  if (box.querySelector(".channels")) box.querySelector(".channels").scrollTop = scroll
-  if (box.querySelector(".guilds")) box.querySelector(".guilds").scrollLeft = guildsLeft
+      if (!voice || !ch.people?.length) return button
+      return el("div", { class: "voice" }, button, el("div", { class: "room" }, ...ch.people.map((p) =>
+        el("div", { class: `member${p.speaking ? " speaking" : ""}` }, el("span", { class: "face", text: initials(p.name) }), el("span", { class: "name", text: p.name }), mutedMark(p)))))
+    })
+  })
+  part(error, ready && d.error ? d.error : null, () => [d.error])
 }
 
 function renderDiscordSettings() {

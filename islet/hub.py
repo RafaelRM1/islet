@@ -33,6 +33,8 @@ class Hub:
         self.messages = Messages(self.config) if Messages else None
         self.gemini = Gemini(self.config) if Gemini else None
         self.discord = Discord(self.config) if Discord else None
+        if self.discord:
+            self.discord.looking = lambda: self.watchers > 0  # who is in each voice channel, only while the island is open
         self.pairing = Pairing()
         self.status = {}            # latest system/media/weather reading
         self.phone = None           # running PhoneServer
@@ -64,6 +66,8 @@ class Hub:
         self.watchers += delta
         if delta > 0:
             self.kick.set()
+            if self.discord:
+                self.discord.rooms_at = 0  # opening the island: look again now
 
     def _sample_loop(self):
         while True:

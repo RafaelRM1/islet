@@ -10,6 +10,7 @@ class FakeDiscord:
         self.running, self.allow = True, True
         self.channel = None  # the voice channel the user is in
         self.settings, self.muted_before = {"mute": False, "deaf": False}, False
+        self.rooms = {}  # voice channel id -> voice states, for channels the user is not in
         self.guilds = [{"id": "11", "name": "Clube dos Campeões"}, {"id": "12", "name": "<b>The Boys</b>"}]
         self.channels = {"11": [{"id": "21", "name": "geral", "type": 0}, {"id": "22", "name": "Sala", "type": 2},
                                 {"id": "23", "name": "Textos", "type": 4}, {"id": "24", "name": "avisos", "type": 5}]}
@@ -51,6 +52,9 @@ class FakeDiscord:
             out = {"channels": self.channels.get(args["guild_id"], [])}
         elif cmd == "GET_VOICE_SETTINGS":
             out = dict(self.settings)
+        elif cmd == "GET_CHANNEL":
+            here = self.channel and self.channel["id"] == args["channel_id"]
+            out = {"id": args["channel_id"], "voice_states": self.channel["voice_states"] if here else self.rooms.get(args["channel_id"], [])}
         elif cmd == "GET_SELECTED_VOICE_CHANNEL":
             out = self.channel
         elif cmd == "SELECT_VOICE_CHANNEL":
