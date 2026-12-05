@@ -636,11 +636,16 @@ class Discord(unittest.TestCase):
         app.emit("VOICE_STATE_DELETE", {"user": {"id": "1"}})
         self.until(lambda: len(d.state()["call"]["people"]) == 2, "someone leaves")
 
-        d.toggle("mute")
-        self.until(lambda: d.state()["mute"], "mutes")
-        self.assertEqual(app.sent[-1][1]["args"], {"mute": True})
-        app.emit("VOICE_SETTINGS_UPDATE", {"mute": False, "deaf": True})
-        self.until(lambda: d.state()["deaf"] and not d.state()["mute"], "follows changes made in Discord")
+        sound = lambda: (d.state()["mute"], d.state()["deaf"])  # noqa: E731
+        for what, after in (("mute", (True, False)), ("mute", (False, False)), ("deaf", (True, True)), ("deaf", (False, False)),
+                            ("mute", (True, False)), ("deaf", (True, True)), ("deaf", (True, False))):
+            before = len(app.sent)
+            d.toggle(what)
+            self.until(lambda: len(app.sent) > before and sound() == after, f"{what} gives {after}")
+            time.sleep(0.15)
+            self.assertEqual(sound(), after, f"{what} stays {after} after Discord's own news")
+        app.change(mute=False)
+        self.until(lambda: sound() == (False, False), "follows changes made in Discord")
         d.toggle("nonsense")
         d.leave()
         self.until(lambda: d.state()["call"] is None, "leaves")

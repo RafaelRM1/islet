@@ -458,12 +458,14 @@ class Discord:
                 self._set(error=None)
         elif kind == "leave":
             self._call("SELECT_VOICE_CHANNEL", {"channel_id": None}, timeout=30)
-        elif kind == "mute":
-            self._call("SET_VOICE_SETTINGS", {"mute": not self.mute})
-            self._set(mute=not self.mute)
-        elif kind == "deaf":
-            self._call("SET_VOICE_SETTINGS", {"deaf": not self.deaf})
-            self._set(deaf=not self.deaf)
+        elif kind in ("mute", "deaf"):
+            # Decided before asking: Discord's VOICE_SETTINGS_UPDATE may arrive before the answer and change
+            # self.mute, and turning it over again after would undo the click.
+            want = not getattr(self, kind)
+            got = self._call("SET_VOICE_SETTINGS", {kind: want})
+            # The answer has Discord's settings as they are now: turning the sound off also mutes the microphone.
+            self._set(mute=bool(got.get("mute", self.mute if kind == "deaf" else want)),
+                      deaf=bool(got.get("deaf", self.deaf if kind == "mute" else want)))
 
 
 def open_link(address):

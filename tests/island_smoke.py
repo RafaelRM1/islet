@@ -320,6 +320,14 @@ def check_discord():
     time.sleep(0.6)
     check("the microphone button mutes", {"mute": True} in [x["args"] for op, x in app.sent if op == 1 and x["cmd"] == "SET_VOICE_SETTINGS"]
           and js("return document.querySelector('#discord .round[aria-pressed]').getAttribute('aria-pressed')") == "true")
+    pressed = "return [...document.querySelectorAll('#discord .round[aria-pressed]')].map(b => b.getAttribute('aria-pressed'))"
+    js("document.querySelectorAll('#discord .round[aria-pressed]')[1].click()")
+    time.sleep(0.6)
+    check("turning the sound off mutes the microphone too, as in Discord", js(pressed) == ["true", "true"] and js("return document.querySelectorAll('#discord .round.on mask').length") == 2, js(pressed))
+    shot("discord-muted")
+    js("document.querySelectorAll('#discord .round[aria-pressed]')[1].click()")
+    time.sleep(0.6)
+    check("turning it on again brings back the microphone as it was", js(pressed) == ["true", "false"], js(pressed))
     js("document.querySelector('#discord .leave').click()")
     time.sleep(0.8)
     check("leaving ends the call here", js("return !document.querySelector('#discord .call')"), js(area))

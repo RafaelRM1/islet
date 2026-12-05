@@ -31,23 +31,39 @@ const SHAPES = {
   back: "M6.500 3.500L2.500 7.500l4 4M2.500 7.500h7a4 4 0 010 8",
   phone: "M5 1.5h6a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM7 12.5h2",
   mic: "M8 1.5a2.200 2.200 0 012.200 2.200v3.600a2.200 2.200 0 01-4.400 0V3.700A2.200 2.200 0 018 1.500zM3.500 7.300a4.500 4.500 0 009 0M8 11.800v2.700",
-  "mic-off": "M8 1.5a2.200 2.200 0 012.200 2.200v3.600a2.200 2.200 0 01-4.400 0V3.700A2.200 2.200 0 018 1.500zM3.500 7.300a4.500 4.500 0 009 0M8 11.800v2.700M2 2l12 12",
   headset: "M2.500 10V8a5.500 5.500 0 0111 0v2M2.500 9.500h2.500v4H2.500zM11 9.500h2.500v4H11z",
-  "headset-off": "M2.500 10V8a5.500 5.500 0 0111 0v2M2.500 9.500h2.500v4H2.500zM11 9.500h2.500v4H11zM2 2l12 12",
   hangup: "M1.500 9.500c3.600-3.300 9.400-3.300 13 0l-1.600 2-2.400-1v-1.600a7 7 0 00-5 0v1.600l-2.400 1z",
   speaker: "M2 6h2.500L8 3v10L4.500 10H2zM10.500 5.500a3.500 3.500 0 010 5M12.500 3.500a6.300 6.300 0 010 9",
   hash: "M6 2L4.500 14M11.500 2L10 14M2.500 5.500h11.500M2 10.500h11.500",
 }
 const SOLID = new Set(["play", "next", "previous"])
+const SLASH = "M2.500 2.500l11 11"
+let masks = 0
 
+// "mic-off" is "mic" with a slash across it, and a gap cut around the slash so the two stay apart.
 export function icon(name, size = 16) {
   const ns = "http://www.w3.org/2000/svg"
+  const off = name.endsWith("-off") && SHAPES[name.slice(0, -4)]
+  const base = off ? name.slice(0, -4) : name
   const svg = document.createElementNS(ns, "svg")
-  const path = document.createElementNS(ns, "path")
   const set = (n, o) => Object.entries(o).forEach(([k, v]) => n.setAttribute(k, v))
-  set(svg, { viewBox: "0 0 16 16", width: size, height: size, "aria-hidden": "true", fill: SOLID.has(name) ? "currentColor" : "none" })
-  set(path, { d: SHAPES[name], stroke: "currentColor", "stroke-width": name === "pause" ? 3 : 1.9, "stroke-linecap": "round", "stroke-linejoin": "round" })
-  svg.append(path)
+  const line = (d, more = {}) => {
+    const path = document.createElementNS(ns, "path")
+    set(path, { d, stroke: "currentColor", "stroke-width": base === "pause" ? 3 : 1.9, "stroke-linecap": "round", "stroke-linejoin": "round", ...more })
+    return path
+  }
+  set(svg, { viewBox: "0 0 16 16", width: size, height: size, "aria-hidden": "true", fill: SOLID.has(base) ? "currentColor" : "none" })
+  if (!off) {
+    svg.append(line(SHAPES[name]))
+    return svg
+  }
+  const id = `cut${++masks}`
+  const mask = document.createElementNS(ns, "mask")
+  const all = document.createElementNS(ns, "rect")
+  set(mask, { id, maskUnits: "userSpaceOnUse", x: 0, y: 0, width: 16, height: 16 })
+  set(all, { x: 0, y: 0, width: 16, height: 16, fill: "#fff" })
+  mask.append(all, line(SLASH, { stroke: "#000", "stroke-width": 4.6 }))
+  svg.append(mask, line(SHAPES[base], { mask: `url(#${id})` }), line(SLASH))
   return svg
 }
 
