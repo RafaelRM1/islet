@@ -284,6 +284,57 @@ def check_gemini():
     time.sleep(0.4)
 
 
+def check_discord():
+    from fake_discord import FakeDiscord
+    from islet import discord_rpc
+    app, opened = FakeDiscord(), []
+    hub.discord.transport = app
+    discord_rpc.exchange = lambda cid, secret, form: {"access_token": "a", "refresh_token": "r"}
+    discord_rpc.open_link = opened.append
+    area = "return document.getElementById('discord').textContent"
+    home()
+    js("document.getElementById('discord-settings').click()")
+    time.sleep(0.4)
+    check("Discord asks for the application first", "Developer Portal" in js("return document.getElementById('discord-view').textContent"))
+    shot("discord-setup")
+    js("const [i, s] = document.querySelectorAll('#discord-view input'); i.value = '1578885255295795253'; s.value = '" + "s" * 32 + "'; document.getElementById('discord-view').requestSubmit()")
+    time.sleep(1.2)
+    home()
+    guilds = "return [...document.querySelectorAll('#discord .guild')].map(b => [b.textContent, b.title])"
+    check("Discord shows the servers between the icons and the player", js(guilds) == [["CD", "Clube dos Campeões"], ["BT", "<b>The Boys</b>"]]
+          and js("const d = document.getElementById('discord'); return d.previousElementSibling.id === 'apps' && d.nextElementSibling.id === 'widgets'"), js(guilds))
+    check("server names stay text", js("return document.querySelectorAll('#discord b').length") == 0)
+    js("document.querySelector('#discord .guild').click()")
+    time.sleep(0.6)
+    channels = "return [...document.querySelectorAll('#discord .channel')].map(b => b.textContent)"
+    check("a server shows its channels", js(channels) == ["geral", "avisos", "Sala"], js(channels))
+    js("[...document.querySelectorAll('#discord .channel')].find(b => b.textContent === 'Sala').click()")
+    time.sleep(0.8)
+    check("joining a voice channel shows the call", "Sala" in js("return document.querySelector('#discord .call')?.textContent ?? ''")
+          and js("return [...document.querySelectorAll('#discord .who')].map(p => p.textContent)") == ["Ana", "Bia"], js(area))
+    app.emit("SPEAKING_START", {"user_id": "2"})
+    time.sleep(0.6)
+    check("who is speaking stands out", js("return [...document.querySelectorAll('#discord .who.speaking')].map(p => p.textContent)") == ["Bia"])
+    shot("discord-call")
+    js("document.querySelector('#discord .round[aria-pressed]').click()")
+    time.sleep(0.6)
+    check("the microphone button mutes", {"mute": True} in [x["args"] for op, x in app.sent if op == 1 and x["cmd"] == "SET_VOICE_SETTINGS"]
+          and js("return document.querySelector('#discord .round[aria-pressed]').getAttribute('aria-pressed')") == "true")
+    js("document.querySelector('#discord .leave').click()")
+    time.sleep(0.8)
+    check("leaving ends the call here", js("return !document.querySelector('#discord .call')"), js(area))
+    js("document.querySelector('#discord .channel').click()")
+    time.sleep(0.5)
+    check("a text channel opens in Discord", opened == ["discord://-/channels/11/21"], opened)
+    app.running = False
+    time.sleep(0.8)
+    home()
+    check("without the Discord app it says so", "Open the Discord app" in js(area), js(area))
+    hub.discord.turn(False)
+    time.sleep(0.4)
+    check("hidden when turned off", js("return document.getElementById('discord').hidden"))
+
+
 def home():
     """Show the lists. The island closes by itself when something happens and no cursor is on it, and they are only drawn while open."""
     for _ in range(3):
@@ -493,6 +544,7 @@ def script():
         check_apps()
         check_player()
         check_gemini()
+        check_discord()
         check_messages()
     else:
         check_apps_linux()

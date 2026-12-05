@@ -11,6 +11,8 @@ DEFAULTS = {
     "top": 34,
     "messages": {"on": False},  # WhatsApp and Discord notifications on the island (Windows)
     "gemini": {"model": "gemini-3.8-flash"},  # used only once the user saves a key on the island
+    # Servers, channels and calls through the Discord app's local RPC, with the user's own application (Windows)
+    "discord": {"on": False, "client_id": None},
     # How long a permission request may wait for an answer here before it is handed
     # back to the agent's own prompt. Codex shows no prompt of its own meanwhile.
     "hold_seconds": {"claude": 21600, "codex": 1800, "opencode": 21600},

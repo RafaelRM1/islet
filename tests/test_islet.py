@@ -19,6 +19,7 @@ from sandbox import WINDOWS  # noqa: E402
 
 TMP = sandbox.create("islet-")
 
+from fake_discord import FakeDiscord  # noqa: E402
 from islet import adapters, certs, demo, describe, hub as hubmod, install, link, network, pairing, store, system, web  # noqa: E402
 
 # Git for Windows brings one, but not on the PATH.
@@ -544,6 +545,146 @@ class LinuxMessages(unittest.TestCase):
         box.turn(False)
         self.assertEqual(box.state["items"], [], "turning off forgets them")
         target.close_sync(None)
+
+
+class Discord(unittest.TestCase):
+    def setUp(self):
+        import urllib.parse
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from islet import discord_rpc as dr
+        self.dr, self.forms, self.replies = dr, [], []
+        test = self
+
+        class Tokens(BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def do_POST(self):
+                size = int(self.headers.get("Content-Length") or 0)
+                test.forms.append(dict(urllib.parse.parse_qsl(self.rfile.read(size).decode())))
+                status, body = test.replies.pop(0) if test.replies else (200, {"access_token": "access-1", "refresh_token": "refresh-1"})
+                self.send_response(status)
+                self.end_headers()
+                self.wfile.write(json.dumps(body).encode())
+
+        server = HTTPServer(("127.0.0.1", 0), Tokens)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(lambda: (server.shutdown(), server.server_close()))
+        patch = mock.patch.object(dr, "TOKEN_URL", f"http://127.0.0.1:{server.server_port}/api/oauth2/token")
+        patch.start()
+        self.addCleanup(patch.stop)
+        retry = mock.patch.object(dr, "RETRY", 0.05)
+        retry.start()
+        self.addCleanup(retry.stop)
+        self.app = FakeDiscord()
+        config = hubmod.Config()
+        config.set("discord", {"on": False, "client_id": None})
+        self.d = dr.Discord(config, transport=self.app)
+        self.d.path.unlink(missing_ok=True)
+        self.d.start()
+        self.addCleanup(lambda: self.d.turn(False))  # its thread goes quiet
+
+    def until(self, test, what):
+        end = time.time() + 5
+        while time.time() < end:
+            if test():
+                return
+            time.sleep(0.02)
+        self.fail(f"{what}: {self.d.state()}")
+
+    def test_servers_channels_and_a_call(self):
+        d, app = self.d, self.app
+        self.assertEqual(d.state()["status"], "off")
+        self.assertIn("Application ID", d.setup("abc", "s" * 32))
+        self.assertIn("Client Secret", d.setup("1578885255295795253", "short"))
+        self.assertEqual(app.sent, [], "nothing happens before both are right")
+        secret = "S3cr3t-" + "x" * 25
+        self.assertIsNone(d.setup(" 1578885255295795253 ", secret + "\n"))
+        self.until(lambda: d.state()["status"] == "ready", "connects")
+        state = d.state()
+        self.assertEqual([g["name"] for g in state["guilds"]], ["Clube dos Campeões", "<b>The Boys</b>"])
+        self.assertEqual([x for op, x in app.sent if op == 0], [{"v": 1, "client_id": "1578885255295795253"}], "one connection")
+        self.assertEqual(app.cmds()[:2], ["AUTHORIZE", "AUTHENTICATE"])
+        self.assertEqual(app.sent[1][1]["args"]["scopes"], ["rpc", "identify", "rpc.voice.read", "rpc.voice.write"])
+        self.assertEqual(self.forms[0], {"client_id": "1578885255295795253", "client_secret": secret, "grant_type": "authorization_code",
+                                         "code": "code-1", "redirect_uri": "http://127.0.0.1"})
+        self.assertEqual(app.sent[2][1]["args"], {"access_token": "access-1"})
+        kept = d.path.read_bytes()
+        for word in (secret, "access-1"):
+            self.assertNotIn(word, json.dumps(state))
+            self.assertNotIn(word.encode(), kept if WINDOWS else b"", "kept encrypted")
+        self.assertNotIn("access-1", kept.decode(errors="replace"), "the access token is never written down")
+
+        d.pick_guild("11")
+        self.until(lambda: d.state()["guild"] == "11", "opens a server")
+        self.assertEqual([(c["name"], c["kind"]) for c in d.state()["channels"]], [("geral", "text"), ("avisos", "text"), ("Sala", "voice")])
+        self.assertEqual(d.link("21"), "discord://-/channels/11/21")
+        self.assertIsNone(d.link("22"), "a voice channel is joined, not opened")
+        self.assertIsNone(d.link("99"))
+        d.join("21")  # a text channel cannot be joined
+        d.join("22")
+        self.until(lambda: d.state()["call"], "follows the call")
+        call = d.state()["call"]
+        self.assertEqual((call["name"], call["guild"]), ("Sala", "Clube dos Campeões"))
+        self.assertEqual([(p["name"], p["muted"]) for p in call["people"]], [("Ana", True), ("Bia", False)])
+        self.assertEqual(app.cmds().count("SELECT_VOICE_CHANNEL"), 1)
+        self.assertIn(("SUBSCRIBE", "SPEAKING_START", "22"), [(x.get("cmd"), x.get("evt"), x["args"].get("channel_id")) for op, x in app.sent if op == 1])
+
+        app.emit("SPEAKING_START", {"user_id": "2", "channel_id": "22"})
+        app.emit("VOICE_STATE_CREATE", {"user": {"id": "3", "username": "caio"}, "voice_state": {"self_deaf": True}})
+        self.until(lambda: [p["speaking"] for p in d.state()["call"]["people"]] == [False, True, False], "who speaks")
+        self.assertTrue(d.state()["call"]["people"][2]["deafened"])
+        app.emit("VOICE_STATE_DELETE", {"user": {"id": "1"}})
+        self.until(lambda: len(d.state()["call"]["people"]) == 2, "someone leaves")
+
+        d.toggle("mute")
+        self.until(lambda: d.state()["mute"], "mutes")
+        self.assertEqual(app.sent[-1][1]["args"], {"mute": True})
+        app.emit("VOICE_SETTINGS_UPDATE", {"mute": False, "deaf": True})
+        self.until(lambda: d.state()["deaf"] and not d.state()["mute"], "follows changes made in Discord")
+        d.toggle("nonsense")
+        d.leave()
+        self.until(lambda: d.state()["call"] is None, "leaves")
+        self.assertIn({"channel_id": None}, [x["args"] for op, x in app.sent if op == 1 and x["cmd"] == "SELECT_VOICE_CHANNEL"])
+        self.assertIn("UNSUBSCRIBE", app.cmds())
+
+        # Closing and opening Discord again: the saved permission is reused, without asking.
+        app.running = False
+        self.until(lambda: d.state()["status"] == "closed", "notices Discord closed")
+        self.assertEqual(d.state()["guilds"], [])
+        app.running = True
+        self.until(lambda: d.state()["status"] == "ready", "reconnects")
+        self.assertEqual(app.cmds().count("AUTHORIZE"), 1)
+        self.assertEqual(self.forms[-1]["grant_type"], "refresh_token")
+
+        d.turn(False)
+        self.until(lambda: d.state()["status"] == "off", "turns off")
+        d.forget()
+        self.assertFalse(d.path.exists())
+        self.assertIsNone(d.config.get("discord")["client_id"])
+
+    def test_problems_only_the_user_can_solve(self):
+        d, app = self.d, self.app
+        app.allow = False
+        d.setup("1578885255295795253", "s" * 32)
+        self.until(lambda: d.state()["error"], "says it was not allowed")
+        self.assertIn("not allowed", d.state()["error"])
+        time.sleep(0.3)
+        self.assertEqual(app.cmds().count("AUTHORIZE"), 1, "Discord's question is not repeated by itself")
+        app.allow = True
+        self.replies.append((401, {"error": "invalid_client"}))
+        d.retry()
+        self.until(lambda: "secret" in (d.state()["error"] or ""), "a wrong secret")
+        time.sleep(0.3)
+        self.assertEqual(app.cmds().count("AUTHORIZE"), 2)
+        d.retry()
+        self.until(lambda: d.state()["status"] == "ready", "works once fixed")
+        self.assertIsNone(d.state()["error"])
+
+    def test_nothing_without_discord(self):
+        self.app.running = False
+        self.d.setup("1578885255295795253", "s" * 32)
+        self.until(lambda: self.d.state()["status"] == "closed", "says Discord is not open")
+        self.assertEqual(self.forms, [], "nothing goes to the internet")
 
 
 @unittest.skipUnless(WINDOWS, "Windows only")

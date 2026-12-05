@@ -11,6 +11,7 @@ let status = {}
 let phone = null
 let messages = null // stays null where the system has no such thing
 let gemini = null // the conversation, likewise
+let discord = null // servers, channels and the call you are in, likewise
 let row = [] // apps in the row of icons
 let picking = null // {apps, max}: installed apps to choose from, once Windows has listed them
 const SHOW = 15 // seconds a notification stays in the pill by itself
@@ -85,6 +86,11 @@ window.islet = {
     if (view === "gemini") updateGemini(before)
     render()
   },
+  discord(data) {
+    discord = data
+    if (view === "discord") renderDiscordSettings()
+    render()
+  },
   messages(data) {
     messages = data
     if (data.ready) {
@@ -156,13 +162,14 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && (view === "hom
 
 function show(next) {
   view = next
-  keyboard(["city", "talk", "gemini", "apps"].includes(view))
+  keyboard(["city", "talk", "gemini", "apps", "discord"].includes(view))
   render()
   if (view === "phone") {
     renderPhone()
     post("phone.look")
   }
   if (view === "chats") renderChats()
+  if (view === "discord") renderDiscordSettings()
   if (view === "city") {
     $("city").value = status.weather?.city ?? ""
     $("city-error").textContent = ""
@@ -171,6 +178,7 @@ function show(next) {
 }
 $("phone").addEventListener("click", () => show("phone"))
 $("chats").addEventListener("click", () => show("chats"))
+$("discord-settings").addEventListener("click", () => show("discord"))
 $("weather").addEventListener("click", () => show("city"))
 $("back").addEventListener("click", () => show("home"))
 $("quit").addEventListener("click", () => post("quit"))
@@ -287,12 +295,14 @@ function render() {
     $("phone-view").hidden = view !== "phone"
     $("chats-view").hidden = view !== "chats"
     $("apps-view").hidden = view !== "apps"
+    $("discord-view").hidden = view !== "discord"
     $("talk-view").hidden = view !== "talk"
     $("gemini-view").hidden = view !== "gemini"
     $("city-view").hidden = view !== "city"
     $("back").hidden = view === "home"
     $("phone").hidden = $("quit").hidden = view !== "home"
     $("chats").hidden = view !== "home" || !messages
+    $("discord-settings").hidden = view !== "home" || !discord
     if (view === "home") {
       keyed($("asks"), agents.requests, (r) => askCard(r, decide))
       const sessions = visible()
@@ -300,6 +310,7 @@ function render() {
         closeButton(`Close ${s.project}`, () => (closeSession(s.id), render()))))
       keyed($("messages"), messages?.items ?? [], messageRow((message) => talk({ message }), (message) => (dismiss(message), render())))
       $("empty").hidden = sessions.length > 0 || Boolean(messages?.items.length)
+      renderDiscord()
       renderMeters($("meters"), status.system)
       renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`, async () => {
         setOpen(false)
@@ -620,6 +631,115 @@ function turnOff() {
     }, 4000)
   })
   return button
+}
+
+// ---------------------------------------------------------------- Discord: servers, channels and the call you are in
+const DISCORD_WAIT = {
+  connecting: "Connecting to Discord…",
+  authorizing: "Discord is asking whether to allow Islet. Answer in the Discord window.",
+  closed: "Open the Discord app to see your servers here.",
+}
+
+function initials(name) {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean)
+  return (words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "?").slice(0, 2)).toUpperCase()
+}
+
+function renderDiscord() {
+  const box = $("discord")
+  const d = discord
+  box.hidden = !d?.on
+  if (box.hidden) return (box.json = "")
+  const json = JSON.stringify(d)
+  if (box.json === json) return
+  box.json = json
+  const scroll = box.querySelector(".channels")?.scrollTop ?? 0
+  const guildsLeft = box.querySelector(".guilds")?.scrollLeft ?? 0
+  const settings = (text) => el("button", { class: "soft", type: "button", text, onclick: () => show("discord") })
+  if (d.status !== "ready") {
+    const text = d.status === "setup" ? "Discord needs your application's ID and secret." : d.error || DISCORD_WAIT[d.status] || "Discord is off."
+    return box.replaceChildren(el("div", { class: "discord-note" }, el("span", { class: "discord" }, icon("discord", 16)), el("span", { text }),
+      d.status === "setup" || d.error ? settings(d.status === "setup" ? "Set up" : "Settings") : null))
+  }
+  const parts = []
+  const c = d.call
+  if (c) {
+    const control = (label, name, on, what) =>
+      el("button", { class: `round${on ? " on" : ""}`, type: "button", "aria-label": label, "aria-pressed": String(on), title: label, onclick: () => post("discord.toggle", { what }) }, icon(name, 18))
+    parts.push(el("div", { class: "call" },
+      el("div", { class: "call-top" }, el("span", { class: "discord" }, icon("speaker", 16)),
+        el("div", { class: "call-name" }, el("strong", { text: c.name }), c.guild ? el("span", { class: "sub", text: c.guild }) : null),
+        el("div", { class: "call-controls" },
+          control(d.mute ? "Turn on your microphone" : "Mute your microphone", d.mute ? "mic-off" : "mic", d.mute, "mute"),
+          control(d.deaf ? "Turn your sound back on" : "Turn off your sound", d.deaf ? "headset-off" : "headset", d.deaf, "deaf"),
+          el("button", { class: "round leave", type: "button", "aria-label": "Leave the call", title: "Leave the call", onclick: () => post("discord.leave") }, icon("hangup", 18)))),
+      el("div", { class: "people" }, ...c.people.map((p) =>
+        el("span", { class: `who${p.speaking ? " speaking" : ""}`, title: p.muted ? `${p.name} (muted)` : p.name },
+          p.name, p.deafened ? icon("headset-off", 12) : p.muted ? icon("mic-off", 12) : null)))))
+  }
+  if (!d.guilds.length) parts.push(el("p", { class: "hint", text: "Discord lists no servers for this account." }))
+  else parts.push(el("div", { class: "guilds", role: "list" }, ...d.guilds.map((g) =>
+    el("button", { class: `guild${d.guild === g.id ? " open" : ""}`, type: "button", role: "listitem", title: g.name, "aria-label": g.name, "aria-expanded": String(d.guild === g.id),
+      onclick: () => post("discord.guild", { id: g.id }) }, initials(g.name)))))
+  if (d.guild) {
+    const name = d.guilds.find((g) => g.id === d.guild)?.name ?? ""
+    parts.push(el("div", { class: "channels", "aria-label": `Channels of ${name}` }, ...(d.channels.length ? d.channels.map((ch) => {
+      const voice = ch.kind === "voice"
+      const here = c?.id === ch.id
+      return el("button", { class: `channel${here ? " here" : ""}`, type: "button", disabled: here,
+        title: voice ? (here ? "You are in this call" : `Join ${ch.name}`) : `Open #${ch.name} in Discord`,
+        onclick: () => voice ? post("discord.join", { id: ch.id }) : (post("discord.open", { id: ch.id }), setOpen(false)) },
+        icon(voice ? "speaker" : "hash", 14), el("span", { text: ch.name }))
+    }) : [el("p", { class: "hint", text: "No channels you can see here." })])))
+  }
+  if (d.error) parts.push(el("p", { class: "warn", text: d.error }))
+  box.replaceChildren(...parts)
+  if (box.querySelector(".channels")) box.querySelector(".channels").scrollTop = scroll
+  if (box.querySelector(".guilds")) box.querySelector(".guilds").scrollLeft = guildsLeft
+}
+
+function renderDiscordSettings() {
+  const d = discord
+  const box = $("discord-view")
+  const parts = [el("h2", { text: "Discord on the island" }),
+    el("p", { class: "hint", text: "Islet can show your Discord servers and channels, join a voice channel, and show the call you are in with buttons for your microphone, your sound and leaving. It talks to the Discord app on this computer, never to your account directly." })]
+  if (!d.setup) {
+    const id = el("input", { "aria-label": "Application ID", placeholder: "Application ID", autocomplete: "off", spellcheck: "false", maxlength: "22", inputmode: "numeric" })
+    const secret = el("input", { type: "password", "aria-label": "Client Secret", placeholder: "Client Secret", autocomplete: "off", spellcheck: "false", maxlength: "100" })
+    const save = el("button", { class: "solid", text: "Save and connect" })
+    const problem = el("p", { class: "warn", role: "alert" })
+    parts.push(
+      el("ol", { class: "steps" }, ...[
+        "Create an application of your own in the Discord Developer Portal. It is free.",
+        "On its OAuth2 page, copy the Client ID and reset and copy the Client Secret.",
+        "Under Redirects on that page, add http://127.0.0.1 and save.",
+        "Paste both here. The secret stays encrypted on this computer. Discord then asks you, once, to allow Islet.",
+      ].map((text) => el("li", { text }))),
+      el("div", {}, el("button", { class: "soft", type: "button", text: "Open the Developer Portal", onclick: () => post("discord.portal") })),
+      el("div", { class: "field" }, id), el("div", { class: "field" }, secret, save), problem)
+    box.onsubmit = async (e) => {
+      e.preventDefault()
+      problem.textContent = ""
+      save.disabled = true
+      const said = await ask("discord.setup", { id: id.value, secret: secret.value })
+      save.disabled = false
+      if (said) problem.textContent = said
+      else {
+        secret.value = ""
+        show("home")
+      }
+    }
+    box.replaceChildren(...parts)
+    return setTimeout(() => view === "discord" && !id.value && id.focus(), 80)
+  }
+  box.onsubmit = (e) => e.preventDefault()
+  parts.push(el("p", { class: "hint", text: "Server, channel and people's names stay in memory, never go to your iPhone, and anyone looking at your screen can read them. The only request to the internet is the permission exchange with discord.com." }))
+  if (d.error) parts.push(el("p", { class: "warn", text: d.error }), el("div", {}, el("button", { class: "soft", type: "button", text: "Try again", onclick: () => post("discord.retry") })))
+  parts.push(el("div", { class: "row" }, d.on
+    ? el("button", { class: "soft", type: "button", text: "Hide Discord from the island", onclick: () => post("discord.turn", { on: false }) })
+    : el("button", { class: "soft", type: "button", text: "Show Discord on the island", onclick: () => post("discord.turn", { on: true }) }),
+  el("button", { class: "link", type: "button", text: "Remove the application's secret", onclick: () => post("discord.forget") })))
+  box.replaceChildren(...parts)
 }
 
 // ---------------------------------------------------------------- iPhone settings

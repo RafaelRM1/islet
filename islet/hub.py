@@ -17,10 +17,11 @@ if paths.WINDOWS:
     from .media_windows import Media
     from .gemini import Gemini
     from .messages_windows import Messages
+    from .discord_rpc import Discord
 else:
     from .media import Media
     from .messages_linux import Messages
-    Gemini = None  # talking to Gemini is Windows only
+    Gemini = Discord = None  # talking to Gemini, and Discord's servers and calls, are Windows only
 
 
 class Hub:
@@ -31,6 +32,7 @@ class Hub:
         self.system, self.media, self.weather = System(), Media(), Weather(self.config)
         self.messages = Messages(self.config) if Messages else None
         self.gemini = Gemini(self.config) if Gemini else None
+        self.discord = Discord(self.config) if Discord else None
         self.pairing = Pairing()
         self.status = {}            # latest system/media/weather reading
         self.phone = None           # running PhoneServer
@@ -44,6 +46,8 @@ class Hub:
         self.intake.start()
         if self.messages:
             self.messages.start()
+        if self.discord:
+            self.discord.start()
         for target in (self._sample_loop, self._watch_loop):
             threading.Thread(target=target, daemon=True).start()
 
