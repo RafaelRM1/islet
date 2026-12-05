@@ -6,17 +6,20 @@ you answer them from there.
 
 **Linux Mint:** get the source code below and run `./install.sh`.
 
-### New since 0.4.0 (Windows)
+### New since 0.5.3 (Windows)
 
-- Talk to Gemini on the island, with your own Google API key. On Google's free plan, what you write may be used to
+- Click what is playing to bring its browser tab or app forward. The tab is found by its title, even behind others.
+- Choose the icons in the row: a new installation starts with Claude, WhatsApp and Discord, and the + button adds or
+  removes apps from your Start menu, up to eight.
+- Lines split the island into blocks: sessions, messages, icons, player and system.
+- Typing your own answer to a multiple-choice question from Claude works again.
+
+### Also since 0.4.0
+
+- Talk to Gemini on the island with your own Google API key. On Google's free plan, what you write may be used to
   improve its products and read by people, so do not send anything private.
-- Icons for Gemini and Duolingo, and the Gemini app's notifications next to WhatsApp's and Discord's.
-- Messages stay on the island until you close, open or answer them, even after their notification is gone. They are
-  kept in memory only.
-- A small X closes a notification, a message or a session. Notifications stay 15 seconds, and longer with the cursor
-  on them.
-- An agent's answer gets the whole view, without its folder and your prompt.
-- Turning messages off takes a second click.
+- Messages stay on the island until you close, open or answer them, in memory only. A small X closes a notification, a
+  message or a session.
 
 ### Please read first
 
