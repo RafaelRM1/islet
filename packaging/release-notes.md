@@ -6,11 +6,17 @@ you answer them from there.
 
 **Linux Mint:** get the source code below and run `./install.sh`.
 
-### New in 0.5.0 (Windows)
+### New since 0.4.0 (Windows)
 
 - Talk to Gemini on the island, with your own Google API key. On Google's free plan, what you write may be used to
   improve its products and read by people, so do not send anything private.
 - Icons for Gemini and Duolingo, and the Gemini app's notifications next to WhatsApp's and Discord's.
+- Messages stay on the island until you close, open or answer them, even after their notification is gone. They are
+  kept in memory only.
+- A small X closes a notification, a message or a session. Notifications stay 15 seconds, and longer with the cursor
+  on them.
+- An agent's answer gets the whole view, without its folder and your prompt.
+- Turning messages off takes a second click.
 
 ### Please read first
 
