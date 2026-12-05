@@ -485,6 +485,67 @@ class LinuxApps(unittest.TestCase):
             new.assert_called_with(apps.FERDIUM)
 
 
+@unittest.skipIf(WINDOWS, "Linux only")
+class LinuxMessages(unittest.TestCase):
+    def setUp(self):
+        from islet import messages_linux
+        self.m = messages_linux
+        self.config = mock.Mock(get=lambda key: {"on": True})
+
+    def test_only_ferdium_and_discord_are_kept(self):
+        self.assertEqual(self.m.which("Ferdium", {}), "whatsapp")
+        self.assertEqual(self.m.which("", {"desktop-entry": "org.ferdium.Ferdium"}), "whatsapp")
+        self.assertEqual(self.m.which("discord", {}), "discord")
+        self.assertIsNone(self.m.which("Thunderbird", {"desktop-entry": "thunderbird"}))
+        self.assertEqual(self.m.clean("<b>Oi</b> &amp; tchau\n\u202esegredo", 80), "Oi & tchau segredo")
+        box = self.m.Messages(self.config)
+        box.state["on"] = True
+        self.assertFalse(box.add(None, "Bank", "Your code is 1234"), "other apps' texts are never kept")
+        self.assertTrue(box.add("whatsapp", "Ana", "Oi!", at=100))
+        self.assertFalse(box.add("whatsapp", "Ana", "Oi!", at=102), "the same message posted again")
+        self.assertTrue(box.add("whatsapp", "Ana", "Oi!", at=200))
+        for i in range(30):
+            box.add("discord", f"#{i}", "hello", at=300 + i)
+        items = box.state["items"]
+        self.assertEqual(len(items), self.m.KEEP)
+        self.assertEqual(items[0]["who"], "#29", "newest first")
+        self.assertFalse(items[0]["canReply"])
+        self.assertIsNotNone(box.reply(items[0]["id"], "hi"))
+        with mock.patch.object(self.m.GLib, "idle_add") as later:
+            box.open(items[0]["id"])
+        later.assert_called_once()
+        self.assertNotIn(items[0]["id"], [m["id"] for m in box.state["items"]], "opened ones go away")
+
+    def test_reads_notify_calls_on_the_bus(self):
+        from gi.repository import Gio, GLib
+        try:
+            Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except GLib.Error:
+            self.skipTest("no session bus")
+        box = self.m.Messages(self.config)
+        box.start()
+        self.assertTrue(box.state["ready"], box.state)
+        # Sent to a connection of our own rather than the real notification service, so nothing pops up.
+        target = Gio.DBusConnection.new_for_address_sync(Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+                                                         Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, None, None)
+        sender = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        for app in ("Ferdium", "Other"):
+            try:
+                sender.call_sync(target.get_unique_name(), "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
+                                 GLib.Variant("(susssasa{sv}i)", (app, 0, "", "Ana", "Chego <i>às 8</i>", [], {}, -1)), None, 0, 2000, None)
+            except GLib.Error:
+                pass  # nobody answers there, which is the point
+        for _ in range(50):
+            if box.state["items"]:
+                break
+            time.sleep(0.05)
+        self.assertEqual([(m["app"], m["who"], m["text"]) for m in box.state["items"]], [("whatsapp", "Ana", "Chego às 8")])
+        self.config.get = lambda key: {"on": False}
+        box.turn(False)
+        self.assertEqual(box.state["items"], [], "turning off forgets them")
+        target.close_sync(None)
+
+
 @unittest.skipUnless(WINDOWS, "Windows only")
 class Windows(unittest.TestCase):
     def test_pipe_has_a_secret_name_and_one_owner(self):
