@@ -148,9 +148,10 @@ working until Claude Code reports that it is idle, about a minute later.
 - Sessions live in memory only. `~/.local/state/islet/decisions.log`
   (`%LOCALAPPDATA%\Islet\state` on Windows) records who allowed or denied which tool, without the
   command.
-- On Windows, WhatsApp, Discord and Gemini notifications appear only after you turn them on. They come from the
-  notifications already on the computer, stay in memory and never go to the phone. A reply is handed to
-  the app through its own notification, only when you send it.
+- WhatsApp, Discord and (on Windows) Gemini notifications appear only after you turn them on. They come from the
+  notifications already on the computer, stay in memory and never go to the phone. On Windows, a reply is handed to
+  the app through its own notification, only when you send it. On Linux, WhatsApp is read from Ferdium's
+  notifications by watching the session bus, and a click opens the app to answer there.
 - Islet makes two kinds of internet request, each only after you set it up. The weather goes to
   [Open-Meteo](https://open-meteo.com) with your city's coordinates rounded to about 1 km. On Windows, what
   you write to Gemini goes to Google with your own API key, which is stored encrypted. Google is asked not to
@@ -189,7 +190,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Hooks | Unix socket (`link_unix.py`) | Named pipe (`link_windows.py`) |
 | Now playing | MPRIS (`media.py`) | Windows media sessions (`media_windows.py`) |
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
-| WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
+| WhatsApp and Discord messages | From desktop notifications on the session bus, WhatsApp through Ferdium, no replies (`messages_linux.py`) | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
 | Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | Apps from the menu, WhatsApp through Ferdium, windows with libwnck (`apps_linux.py`) | `apps_windows.py` |
 | Clicking the player shows the page or app that plays | MPRIS Raise | UI Automation finds the browser tab (`playing_windows.py`) |
 | Talking to Gemini on the island | No | `gemini.py`, `secret.py` |

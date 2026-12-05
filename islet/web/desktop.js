@@ -2,6 +2,7 @@ import { AGENTS, CHATS, STATES, askCard, closeButton, duration, el, icon, keyed,
 
 const $ = (id) => document.getElementById(id)
 const app = window.webkit?.messageHandlers?.islet ?? window.chrome.webview // WebKitGTK on Linux, WebView2 on Windows
+const linux = Boolean(window.webkit?.messageHandlers?.islet)
 const post = (op, data = {}) => app.postMessage(JSON.stringify({ op, ...data }))
 document.documentElement.classList.toggle("windows", !window.webkit)
 const island = $("island")
@@ -338,6 +339,7 @@ const drafting = () => Boolean((view === "talk" && talking?.box?.value.trim()) |
 function talk({ message, session }) {
   const key = message ? `m:${message.id}` : `s:${session.id}`
   const windows = !window.webkit
+  const opens = windows || Boolean(message) // on Linux, only a message's app can be brought forward from here
   const name = message ? CHATS[message.app] : AGENTS[session.agent]
   const status = el("p", { class: "warn", role: "status" })
   const hint = el("p", { class: "hint" })
@@ -356,12 +358,12 @@ function talk({ message, session }) {
     }
     setOpen(false)
   }
-  const bubble = el(windows ? "button" : "div", { class: "bubble", type: windows && "button", title: windows && `Open ${name}`, onclick: windows && openApp })
+  const bubble = el(opens ? "button" : "div", { class: "bubble", type: opens && "button", title: opens && `Open ${name}`, onclick: opens && openApp })
   talking = { key, message, session: session?.id, name, windows, status, hint, waiting, box, send, field, bubble, busy: false }
   const agent = message ? message.app : session.agent
   $("talk-view").replaceChildren(
     el("div", { class: "talk-top" }, el("span", { class: agent }, icon(agent, 18)), el("div", {}, el("h2", { text: message ? message.who : session.project }), el("div", { class: "from", text: name })),
-      el("div", { class: "actions" }, windows && el("button", { class: "soft", type: "button", text: `Open ${name}`, onclick: openApp }),
+      el("div", { class: "actions" }, opens && el("button", { class: "soft", type: "button", text: `Open ${name}`, onclick: openApp }),
         closeButton(`Close this ${message ? "message" : "session"}`, () => {
           drafts.delete(key)
           if (message) dismiss(message)
@@ -585,11 +587,17 @@ function renderChats() {
   const on = messages.on
   $("chats-view").replaceChildren(
     el("h2", { text: "Messages from your apps" }),
-    el("p", { class: "hint", text: "Islet can show new messages from the WhatsApp, Discord and Gemini apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They stay on the island until you close, open or answer them, only in memory, and never go to your iPhone. Anyone looking at your screen can read them." }),
-    el("p", { class: "hint", text: "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
+    el("p", { class: "hint", text: linux
+      ? "Islet can show new messages from WhatsApp in Ferdium and from Discord, read from their desktop notifications. Click one to read it, and click again to open the app and answer there. They stay on the island until you close or open them, only in memory, and never go to your iPhone. Anyone looking at your screen can read them."
+      : "Islet can show new messages from the WhatsApp, Discord and Gemini apps on this computer, read from their Windows notifications. Click one to read and answer it, and click again to open the app. They stay on the island until you close, open or answer them, only in memory, and never go to your iPhone. Anyone looking at your screen can read them." }),
+    el("p", { class: "hint", text: linux
+      ? "Nothing pops up while notifications are off in Cinnamon. A chat you muted, or an app whose notifications are off, does not appear."
+      : "Nothing pops up in full screen, while presenting or in do not disturb. A chat you muted, or an app whose notifications are off, does not appear." }),
     ...(on && !messages.allowed
-      ? [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),
-        el("div", {}, el("button", { class: "soft", text: "Open Windows settings", onclick: () => post("messages.settings") }))]
+      ? linux
+        ? [el("p", { class: "warn", text: "The session bus did not let Islet read notifications." })]
+        : [el("p", { class: "warn", text: "Windows is not letting apps read notifications. Allow it under Privacy & security, Notifications." }),
+          el("div", {}, el("button", { class: "soft", text: "Open Windows settings", onclick: () => post("messages.settings") }))]
       : []),
     el("div", {}, on ? turnOff() : el("button", { class: "soft", text: "Turn on messages", onclick: () => post("messages.turn", { on: true }) })),
   )
