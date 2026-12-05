@@ -171,6 +171,45 @@ def check_apps():
     windows.show_process = real
 
 
+def check_apps_linux():
+    from islet import apps_linux
+    did = []
+    sample = apps_linux.icon(apps_linux.FERDIUM) or apps_linux.icon("org.gnome.Terminal.desktop") or b""
+    apps_linux.icon = lambda app_id: sample  # every app counts as installed here
+    store = [{"id": i, "name": n} for i, n in (("com.anthropic.Claude.desktop", "Claude"), (apps_linux.WHATSAPP, "WhatsApp"),
+             ("discord.desktop", "Discord"), ("org.ferdium.Ferdium.desktop", "Ferdium"), ("notes.desktop", "Notes"))]
+    apps_linux.installed = lambda: store
+    apps_linux.launch, apps_linux.go_back = did.append, lambda: did.append("back")
+    hub.config.data.pop("apps", None)
+    win._later(win._load_row)
+    win._later(lambda: win._call("apps", win._public_row()))
+    time.sleep(0.6)
+    home()
+    keys = "return [...document.querySelectorAll('#apps button')].map(b => b.getAttribute('aria-label'))"
+    check("Linux: a new installation has Claude, WhatsApp and Discord", js(keys) == ["Go back to the last app", "Open Claude", "Open WhatsApp", "Open Discord", "Choose the apps in this row"], js(keys))
+    shot("apps")
+    js("document.querySelector('#apps .add').click()")
+    time.sleep(0.6)
+    js("const i = document.querySelector('#apps-view input'); i.value = 'not'; i.dispatchEvent(new Event('input'))")
+    time.sleep(0.3)
+    js("document.querySelector('.others .pick .soft').click()")
+    time.sleep(0.6)
+    check("Linux: added apps are kept", [a["name"] for a in hub.config.get("apps")] == ["Claude", "WhatsApp", "Discord", "Notes"], hub.config.get("apps"))
+    shot("picker")
+    js("document.getElementById('back').click()")
+    time.sleep(0.4)
+    buttons = "document.querySelectorAll('#apps button')"
+    for i in range(js(f"return {buttons}.length") - 1):
+        if js("return document.getElementById('island').dataset.mode") != "open":
+            js("document.getElementById('pill').click()")
+            time.sleep(0.3)
+            js("if (document.getElementById('apps').offsetParent === null) document.getElementById('back').click()")
+            time.sleep(0.2)
+        js(f"{buttons}[{i}].click()")
+        time.sleep(0.5)
+    check("Linux: WhatsApp opens through Ferdium and each icon does its own thing", did == ["back", *(a["id"] for a in win.row)] and apps_linux.WHATSAPP in did, did)
+
+
 def check_gemini():
     from islet import gemini
     sent = []
@@ -421,6 +460,8 @@ def script():
         check_player()
         check_gemini()
         check_messages()
+    else:
+        check_apps_linux()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     js("document.getElementById('phone').click()")

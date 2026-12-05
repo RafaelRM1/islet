@@ -3,6 +3,7 @@
 The page is served from memory over a private `islet:` scheme and talks to Python
 through WebKit's message handler, so the desktop side opens no network port at all.
 """
+import json
 import signal
 
 import cairo
@@ -13,6 +14,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
+from . import apps_linux  # noqa: E402
 from .bridge import HEIGHT, WIDTH, Bridge  # noqa: E402
 
 CSP = "default-src 'none'; script-src islet:; style-src islet:; img-src islet:"
@@ -54,6 +56,8 @@ class Island(Bridge, Gtk.Window):
         self.add(self.view)
 
         self.connect_hub(hub)
+        self.row, self.icons, self.picker, self.picker_names = [], {}, {}, {}  # apps in the row; key -> PNG; key -> id of apps the user may add
+        self._load_row()
         screen = self.get_screen()
         screen.connect("monitors-changed", lambda *_: self.place())
         screen.connect("size-changed", lambda *_: self.place())
@@ -74,6 +78,68 @@ class Island(Bridge, Gtk.Window):
         x, y, w, h = rect
         if self.get_window():
             self.get_window().input_shape_combine_region(cairo.Region(cairo.RectangleInt(x, y, w, h)), 0, 0)
+
+    # -- the row of apps ----------------------------------------------------
+    def _load_row(self):
+        """The apps the user chose that are installed, with their icons. Missing ones are looked for again later."""
+        apps = apps_linux.chosen(self.hub.config.get("apps"))
+        for app in apps:
+            k = apps_linux.key(app["id"])
+            if k not in self.icons and (data := apps_linux.icon(app["id"])):
+                self.icons[k] = data
+        self.row = [{**app, "key": apps_linux.key(app["id"])} for app in apps if apps_linux.key(app["id"]) in self.icons]
+        self.missing = len(self.row) < len(apps)
+
+    def _public_row(self):
+        return [{"key": a["key"], "name": a["name"], "kind": "claude" if a["key"] == "claude" else "app"} for a in self.row]
+
+    def page(self, name):
+        if name.startswith("app-"):
+            k = name[4:]
+            if k not in self.icons and k in self.picker:  # the list to choose from asks for its icons one by one
+                self.icons[k] = apps_linux.icon(self.picker[k]) or b""
+            data = self.icons.get(k)
+            return ("image/png", data) if data else None
+        return super().page(name)
+
+    def _choices(self, reply):
+        found = apps_linux.installed()
+        self.picker = {apps_linux.key(a["id"]): a["id"] for a in found}
+        self._call("reply", reply, {"chosen": [a["key"] for a in self.row], "max": apps_linux.MAX_APPS,
+                                    "apps": [{"key": apps_linux.key(a["id"]), "name": a["name"]} for a in found if "islet" not in a["id"].lower()]})
+
+    def _choose(self, keys):
+        """Keep the apps in the order the page sends, but only ones it was offered or already had."""
+        known = {a["key"]: a for a in self.row}
+        out = []
+        for k in keys[:apps_linux.MAX_APPS]:
+            if k in known:
+                out.append({"id": known[k]["id"], "name": known[k]["name"]})
+            elif k in self.picker:
+                out.append({"id": self.picker[k], "name": self.picker_names.get(k, "App")})
+        self.hub.config.set("apps", out)
+        self._load_row()
+        self._call("apps", self._public_row())
+
+    def receive(self, text):
+        m = json.loads(text)
+        if m["op"] == "app.back":
+            apps_linux.go_back()
+        elif m["op"] == "app.open":
+            app = next((a for a in self.row if a["key"] == m.get("key")), None)
+            if app:
+                apps_linux.launch(app["id"])
+        elif m["op"] == "apps.list":
+            self._choices(m["reply"])
+        elif m["op"] == "apps.set" and isinstance(m.get("keys"), list):
+            self.picker_names = {str(k): str(v)[:80] for k, v in (m.get("names") or {}).items()}
+            self._choose([str(k) for k in m["keys"]])
+        else:
+            super().receive(text)
+            if m["op"] == "watch" and m["on"] and self.missing:
+                self._load_row()  # an app may have been installed since
+            if m["op"] in ("ready", "watch"):
+                self._call("apps", self._public_row())
 
     # -- page ---------------------------------------------------------------
     def _serve(self, request):
