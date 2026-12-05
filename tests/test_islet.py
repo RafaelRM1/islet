@@ -582,6 +582,16 @@ class Windows(unittest.TestCase):
         self.assertEqual(apps.choose_previous(stack, 0), 10)
         self.assertIsNone(apps.choose_previous(stack[:2], 1))
         self.assertIsNone(apps.icon("Not.Installed_0000000000000!App"))
+        self.assertEqual([apps.key(a["id"]) for a in apps.chosen(None)], ["claude", "whatsapp", "discord"], "a new installation")
+        mine = [{"id": "com.google.gemini.windows", "name": "Gemini"}, {"id": "Some.App!App", "name": "Some"}, {"id": "Some.App!App", "name": "Twice"}, {"id": 3}]
+        self.assertEqual(apps.chosen(mine), mine[:2])
+        self.assertEqual(apps.chosen([]), [], "an empty row is a choice too")
+        self.assertRegex(apps.key("Some.App!App"), r"^a[0-9a-f]{12}$")
+        listed = b'[{"Name":"Zed","AppID":"Z!App"},{"Name":"\xc3\xa1gua","AppID":"A!App"},{"Name":"No id"}]'
+        with mock.patch.object(apps.subprocess, "run", return_value=mock.Mock(stdout=listed)):
+            self.assertEqual(apps.installed(), [{"id": "A!App", "name": "água"}, {"id": "Z!App", "name": "Zed"}])
+        with mock.patch.object(apps.subprocess, "run", side_effect=OSError):
+            self.assertEqual(apps.installed(), [])
         self.assertTrue(apps.png(1, 1, b"\1\2\3\4").startswith(b"\x89PNG"))
 
     def test_uninstall_waits_for_files_in_use(self):
@@ -659,6 +669,21 @@ class Windows(unittest.TestCase):
             g.forget_key()
             self.assertEqual(g.state(), {"key": False, "busy": False, "error": None, "turns": []})
             self.assertFalse(g.path.exists())
+
+    def test_finding_what_plays(self):
+        from islet import playing_windows as pw
+        self.assertEqual([pw._program(a) for a in ("Brave", "MSEdge", "Chrome", "308046B0AF4A39CB", "Spotify.exe")],
+                         ["brave.exe", "msedge.exe", "chrome.exe", "firefox.exe", "spotify.exe"])
+        self.assertEqual(pw._same("  Vídeo   ＡＢ\n"), "vídeo ab")
+        shown = []
+        with mock.patch.object(pw, "_windows", lambda program: [1, 2]), mock.patch.object(pw.windows, "show_window", shown.append), \
+                mock.patch.object(pw, "_title", lambda h: {1: "Mail - Brave", 2: "Um Vídeo - YouTube - Brave"}[h]):
+            self.assertIsNone(pw.show("Brave", "Um vídeo"))
+            self.assertEqual(shown, [2], "the window already on that tab")
+            with mock.patch.object(pw, "_select_tab", lambda h, t: h == 1):
+                self.assertIsNone(pw.show("Brave", "Outro"))
+            self.assertEqual(shown, [2, 1], "a tab that was behind")
+        self.assertIsNotNone(pw.show(None, "x"))
 
     def test_hook_commands(self):
         claude = install.with_hooks({}, "claude")["hooks"]["PreToolUse"][0]["hooks"][0]

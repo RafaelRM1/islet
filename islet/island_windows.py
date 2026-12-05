@@ -97,7 +97,8 @@ class Island(Bridge):
                                        0, 0, WIDTH, HEIGHT, None, None, instance, None)
         if not self.hwnd:
             raise ctypes.WinError(ctypes.get_last_error())
-        self.icons = apps_windows.icons()
+        self.row, self.icons, self.picker, self.picker_names = [], {}, {}, {}  # apps in the row; key -> PNG; key -> id of apps the user may add
+        self._load_row()
         self._shape(self.rect)
         self.place()
         # Without this, .NET finishes asynchronous calls on other threads, where WebView2 refuses to work.
@@ -203,6 +204,8 @@ class Island(Bridge):
                 self.before = front
             elif self.lent:
                 self.before, self.lent = self.lent, None
+            if front == self.hwnd and not style & EX_NOACTIVATE:
+                return  # it already has the keyboard; moving the focus again would take it from the text box
             _u.SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style & ~EX_NOACTIVATE)
             _u.SetForegroundWindow(self.hwnd)
             self.controller.MoveFocus(CoreWebView2MoveFocusReason.Programmatic)
@@ -231,25 +234,75 @@ class Island(Bridge):
         return _u.DefWindowProcW(hwnd, message, wparam, lparam)
 
     # -- the row of apps ----------------------------------------------------
+    def _load_row(self):
+        """The apps the user chose that are installed, with their icons. Missing ones are looked for again later."""
+        apps = apps_windows.chosen(self.hub.config.get("apps"))
+        for app in apps:
+            k = apps_windows.key(app["id"])
+            if k not in self.icons and (data := apps_windows.icon(app["id"])):
+                self.icons[k] = data
+        self.row = [{**app, "key": apps_windows.key(app["id"])} for app in apps if apps_windows.key(app["id"]) in self.icons]
+        self.missing = len(self.row) < len(apps)
+
+    def _public_row(self):
+        kinds = {"claude": "claude", "gemini": "gemini"}
+        return [{"key": a["key"], "name": a["name"], "kind": kinds.get(a["key"], "app")} for a in self.row]
+
     def page(self, name):
         if name.startswith("app-"):
-            data = self.icons.get(name[4:])
+            k = name[4:]
+            if k not in self.icons and k in self.picker:  # the list to choose from asks for its icons one by one
+                self.icons[k] = apps_windows.icon(self.picker[k]) or b""
+            data = self.icons.get(k)
             return ("image/png", data) if data else None
         return super().page(name)
+
+    def _choices(self, reply):
+        def work():
+            found = apps_windows.installed()
+            ours = {a["id"] for a in self.row}
+
+            def done():
+                self.picker = {apps_windows.key(a["id"]): a["id"] for a in found}
+                self._call("reply", reply, {"chosen": [a["key"] for a in self.row], "max": apps_windows.MAX_APPS,
+                                            "apps": [{"key": apps_windows.key(a["id"]), "name": a["name"]} for a in found if "islet" not in a["id"].lower() or a["id"] in ours]})
+            self._later(done)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _choose(self, keys):
+        """Keep the apps in the order the page sends, but only ones it was offered or already had."""
+        known = {a["key"]: a for a in self.row}
+        names = self.picker
+        out = []
+        for k in keys[:apps_windows.MAX_APPS]:
+            if k in known:
+                out.append({"id": known[k]["id"], "name": known[k]["name"]})
+            elif k in names:
+                out.append({"id": names[k], "name": self.picker_names.get(k, "App")})
+        self.hub.config.set("apps", out)
+        self._load_row()
+        self._call("apps", self._public_row())
 
     def receive(self, text):
         m = json.loads(text)
         if m["op"] == "app.back":
             self._go(apps_windows.previous_window(_u.GetForegroundWindow()))
-        elif m["op"] == "app.open" and m["name"] in self.icons:
-            self._open_app(m["name"])
+        elif m["op"] == "app.open":
+            app = next((a for a in self.row if a["key"] == m.get("key")), None)
+            if app:
+                self._open_app(app)
+        elif m["op"] == "apps.list":
+            self._choices(m["reply"])
+        elif m["op"] == "apps.set" and isinstance(m.get("keys"), list):
+            self.picker_names = {str(k): str(v)[:80] for k, v in (m.get("names") or {}).items()}
+            self._choose([str(k) for k in m["keys"]])
         else:
             super().receive(text)
-            if m["op"] == "watch" and m["on"] and len(self.icons) < len(apps_windows.APPS):
+            if m["op"] == "watch" and m["on"] and self.missing:
                 # Right after signing in, Windows may not know every app yet. One may also be new.
-                self.icons = apps_windows.icons() or self.icons
+                self._load_row()
             if m["op"] in ("ready", "watch"):
-                self._call("apps", list(self.icons))
+                self._call("apps", self._public_row())
 
     def _borrow_front(self):
         """Windows only lets the program in front bring another one forward, so be it for a moment.
@@ -263,17 +316,20 @@ class Island(Bridge):
                 _u.SetForegroundWindow(window)
         self._after(2, lambda: self._later(give_back))
 
+    def _before_opening(self):
+        self._borrow_front()
+
     def _go(self, hwnd):
         if hwnd:
             self._borrow_front()
             windows.show_window(hwnd)
 
-    def _open_app(self, name):
+    def _open_app(self, app):
         self._borrow_front()
         # Claude Code may be running in a terminal: then that window is the one to show.
-        live = [s for s in self.hub.store.sessions.values() if s.agent == "claude" and s.proc and not s.ended] if name == "claude" else []
+        live = [s for s in self.hub.store.sessions.values() if s.agent == "claude" and s.proc and not s.ended] if app["key"] == "claude" else []
         if not live or not windows.show_process(max(live, key=lambda s: s.updated).proc[0]):
-            apps_windows.launch(name)
+            apps_windows.launch(app["id"])
 
     # -- what Bridge needs --------------------------------------------------
     def _later(self, fn, *args):

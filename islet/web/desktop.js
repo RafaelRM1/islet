@@ -10,6 +10,8 @@ let status = {}
 let phone = null
 let messages = null // stays null where the system has no such thing
 let gemini = null // the conversation, likewise
+let row = [] // apps in the row of icons
+let picking = null // {apps, max}: installed apps to choose from, once Windows has listed them
 const SHOW = 15 // seconds a notification stays in the pill by itself
 let heard = null // ids of messages already announced
 let news = null // {message, from, until}: the message the pill shows for a moment
@@ -56,17 +58,21 @@ window.islet = {
     if (view === "phone") renderPhone()
   },
   // Windows only: icons of the installed apps, without words, plus the way back to the last one used.
-  apps(names) {
-    if ($("apps").names === names.join()) return
-    $("apps").names = names.join()
+  apps(list) {
+    row = list
+    if (view === "apps" && picking) renderPicker()
+    const json = JSON.stringify(list)
+    if ($("apps").json === json) return
+    $("apps").json = json
     const button = (label, inside, op, data) => el("button", { "aria-label": label, onclick: () => (post(op, data), setOpen(false)) }, inside)
     $("apps").replaceChildren(
       button("Go back to the last app", icon("back", 22), "app.back"),
-      ...names.map((name) => {
-        const image = el("img", { src: `app-${name}`, alt: "", draggable: "false" })
-        if (name === "gemini") return el("button", { "aria-label": "Talk to Gemini", onclick: openGemini }, image)
-        return button(`Open ${CHATS[name] ?? AGENTS[name] ?? "Duolingo"}`, image, "app.open", { name })
-      }))
+      ...list.map((app) => {
+        const image = el("img", { src: `app-${app.key}`, alt: "", draggable: "false" })
+        if (app.kind === "gemini") return el("button", { "aria-label": "Talk to Gemini", onclick: openGemini }, image)
+        return button(`Open ${app.name}`, image, "app.open", { key: app.key })
+      }),
+      el("button", { class: "add", "aria-label": "Choose the apps in this row", onclick: openPicker }, icon("plus", 18)))
     $("apps").hidden = false
   },
   gemini(data) {
@@ -97,6 +103,18 @@ window.islet = {
   },
 }
 
+// ---------------------------------------------------------------- the keyboard
+// Asked for only when it changes: asking again moves the focus inside the page, and a text box that
+// asks on focus would then ask forever.
+let hasKeyboard = false
+function keyboard(on) {
+  if (hasKeyboard === on) return
+  hasKeyboard = on
+  post("focus", { on })
+}
+// Clicking another window takes it away without asking.
+window.addEventListener("blur", () => (hasKeyboard = false))
+
 // ---------------------------------------------------------------- opening and closing
 let hovering = false
 let leaveTimer
@@ -105,7 +123,7 @@ function setOpen(value) {
   open = value
   if (!open) {
     view = "home"
-    post("focus", { on: false })
+    keyboard(false)
   }
   post("watch", { on: open })
   render()
@@ -137,7 +155,7 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && (view === "hom
 
 function show(next) {
   view = next
-  post("focus", { on: ["city", "talk", "gemini"].includes(view) })
+  keyboard(["city", "talk", "gemini", "apps"].includes(view))
   render()
   if (view === "phone") {
     renderPhone()
@@ -166,7 +184,7 @@ $("city-view").addEventListener("submit", async (e) => {
 // ---------------------------------------------------------------- rendering
 const decide = async (id, decision, answers) => ((await ask("decide", { id, decision, answers })) ? null : "This request was already answered.")
 // Text boxes inside a request take the keyboard only when you click them.
-$("asks").addEventListener("focusin", (e) => e.target.matches("input") && post("focus", { on: true }))
+$("asks").addEventListener("focusin", (e) => e.target.matches("input") && keyboard(true))
 
 // Sessions you closed with the X, as they were then. One comes back when something new happens in it.
 const closed = new Map()
@@ -267,6 +285,7 @@ function render() {
     $("home").hidden = view !== "home"
     $("phone-view").hidden = view !== "phone"
     $("chats-view").hidden = view !== "chats"
+    $("apps-view").hidden = view !== "apps"
     $("talk-view").hidden = view !== "talk"
     $("gemini-view").hidden = view !== "gemini"
     $("city-view").hidden = view !== "city"
@@ -281,7 +300,10 @@ function render() {
       keyed($("messages"), messages?.items ?? [], messageRow((message) => talk({ message }), (message) => (dismiss(message), render())))
       $("empty").hidden = sessions.length > 0 || Boolean(messages?.items.length)
       renderMeters($("meters"), status.system)
-      renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`)
+      renderMedia($("media"), status.media, (action) => post("media", { action }), (v) => `art?v=${v}`, async () => {
+        setOpen(false)
+        await ask("media.open")
+      })
     }
   }
   island.dataset.mode = open ? "open" : "compact"
@@ -416,6 +438,58 @@ $("talk-view").addEventListener("submit", async (e) => {
 
 // Going to another window puts Gemini away, unless something is half written. An open message stays.
 window.addEventListener("blur", () => setTimeout(() => view === "gemini" && gemini?.key && !document.hasFocus() && !hovering && !drafting() && setOpen(false), 150))
+
+// ---------------------------------------------------------------- choosing the apps in the row
+let search = ""
+
+async function openPicker() {
+  picking = null
+  show("apps")
+  setOpen(true)
+  renderPicker()
+  const found = await ask("apps.list")
+  picking = found
+  if (view === "apps") renderPicker()
+}
+
+function choose(keys, names = {}) {
+  post("apps.set", { keys, names })
+}
+
+function renderPicker() {
+  const box = $("apps-view")
+  const input = box.querySelector("input") ?? el("input", { type: "search", placeholder: "Search your apps", "aria-label": "Search your apps", autocomplete: "off", spellcheck: "false" })
+  if (!input.wired) {
+    input.wired = true
+    input.addEventListener("input", () => ((search = input.value), renderPicker()))
+  }
+  const keys = row.map((a) => a.key)
+  const full = picking && keys.length >= picking.max
+  const item = (app, chosen) =>
+    el("div", { class: "pick" }, el("img", { src: `app-${app.key}`, alt: "", loading: "lazy", draggable: "false" }), el("span", { text: app.name }),
+      chosen
+        ? el("button", { class: "soft", text: "Remove", onclick: () => choose(keys.filter((k) => k !== app.key)) })
+        : el("button", { class: "soft", text: "Add", disabled: full, title: full ? `At most ${picking.max} apps fit in the row` : undefined,
+            onclick: () => choose([...keys, app.key], { [app.key]: app.name }) }))
+  const words = search.trim().toLowerCase()
+  const others = picking ? picking.apps.filter((a) => !keys.includes(a.key) && (!words || a.name.toLowerCase().includes(words))) : []
+  const parts = [
+    el("h2", { text: "Apps in the row" }),
+    el("p", { class: "hint", text: "The arrow that goes back to your last app is always there. Gemini opens a conversation here; other apps open themselves." }),
+    el("div", { class: "picks" }, ...row.map((a) => item(a, true))),
+    el("h2", { text: "Add an app" }),
+    input,
+    picking ? el("div", { class: "picks others" }, ...others.slice(0, 60).map((a) => item(a, false)),
+      ...(others.length > 60 ? [el("p", { class: "hint", text: `${others.length - 60} more. Search to find them.` })] : []),
+      ...(!others.length ? [el("p", { class: "hint", text: words ? "No app with that name." : "Every app is already in the row." })] : []))
+      : el("p", { class: "hint", text: "Looking for your apps…" }),
+  ]
+  const scroll = box.querySelector(".others")?.scrollTop ?? 0
+  const had = document.activeElement === input
+  box.replaceChildren(...parts)
+  if (box.querySelector(".others")) box.querySelector(".others").scrollTop = scroll
+  if (had) input.focus()
+}
 
 // ---------------------------------------------------------------- Gemini
 let talkingTo = null // the parts of the page that change while it is open

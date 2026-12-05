@@ -27,6 +27,7 @@ const SHAPES = {
   discord: "M2.500 9.500V8a5.500 5.500 0 0111 0v1.500M2.500 9h2v4h-2zM11.500 9h2v4h-2z",
   gemini: "M8 1.500c.4 3.700 2.800 6.100 6.500 6.500-3.700.4-6.100 2.800-6.500 6.500-.4-3.700-2.800-6.100-6.500-6.500 3.700-.4 6.100-2.800 6.500-6.500z",
   close: "M4 4l8 8M12 4l-8 8",
+  plus: "M8 3v10M3 8h10",
   back: "M6.500 3.500L2.500 7.500l4 4M2.500 7.500h7a4 4 0 010 8",
   phone: "M5 1.5h6a1 1 0 011 1v11a1 1 0 01-1 1H5a1 1 0 01-1-1v-11a1 1 0 011-1zM7 12.5h2",
 }
@@ -290,7 +291,8 @@ export function renderMeters(parent, sys) {
   }
 }
 
-export function renderMedia(parent, media, control, artUrl) {
+// `open` brings forward the app or page that plays, where the system allows it.
+export function renderMedia(parent, media, control, artUrl, open) {
   const json = JSON.stringify(media ?? null)
   if (parent.json === json) return
   parent.json = json
@@ -303,9 +305,9 @@ export function renderMedia(parent, media, control, artUrl) {
     art = el("img", { class: "art", alt: "", src: artUrl(media.art) })
     art.addEventListener("error", () => art.replaceWith(blank()))
   }
+  const what = el("div", { class: "what" }, el("div", { class: "title", text: media.title }), el("div", { class: "artist", text: media.artist || (media.playing ? "Playing" : "Paused") }))
   parent.replaceChildren(
-    art,
-    el("div", { class: "what" }, el("div", { class: "title", text: media.title }), el("div", { class: "artist", text: media.artist || (media.playing ? "Playing" : "Paused") })),
+    ...(open && media.canOpen ? [el("button", { class: "source", "aria-label": `Show where ${media.title} is playing`, onclick: open }, art, what)] : [art, what]),
     ...[media.previous && button("previous", "Previous", "previous"), button(media.playing ? "pause" : "play", media.playing ? "Pause" : "Play", "toggle"), media.next && button("next", "Next", "next")].filter(Boolean),
   )
 }

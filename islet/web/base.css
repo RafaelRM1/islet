@@ -97,6 +97,8 @@ svg { display: block; flex: none; }
 .media { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .media .art { width: 36px; height: 36px; border-radius: 9px; background: var(--raise-2); object-fit: cover; flex: none; display: grid; place-items: center; color: var(--dim); }
 .media .what { min-width: 0; flex: 1; }
+.media .source { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; border-radius: 12px; padding: 2px 6px 2px 2px; margin: -2px 0 -2px -2px; }
+.media .source:hover { background: var(--raise); } .media .source:hover .title { text-decoration: underline; }
 .media .what div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media .title { font-weight: 600; font-size: .95em; } .media .artist { color: var(--dim); font-size: .85em; }
 .media button { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; }

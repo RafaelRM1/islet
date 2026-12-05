@@ -94,19 +94,66 @@ def ask(command):
 BUTTONS = "const b = [...document.querySelectorAll('.ask .buttons button')]; return b.map(x => [x.textContent, x.disabled])"
 
 
+def check_player():
+    played = []
+    hub.media.read = lambda: {"title": "Um vídeo", "artist": "Um canal", "playing": True, "next": False, "previous": False, "art": None, "canOpen": True}
+    hub.media.open = lambda: played.append("open")
+    hub.kick.set()
+    time.sleep(2.5)
+    home()
+    lines = js("const line = (e, side) => getComputedStyle(e)['border' + side + 'Width'];"
+               "return [line(document.getElementById('apps'), 'Top'), line(document.getElementById('media'), 'Bottom'), line(document.getElementById('widgets'), 'Top')]")
+    check("lines above and below the icons, and below the player", lines == ["1px", "1px", "1px"], lines)
+    shot("player")
+    js("document.querySelector('#media .source').click()")
+    time.sleep(0.6)
+    check("clicking the player shows where it plays", played == ["open"] and js("return document.getElementById('island').dataset.mode") == "compact", played)
+
+
 def check_apps():
     from islet import apps_windows, windows
     did = []
-    win.icons = apps_windows.icons() or {}
-    sample = next(iter(win.icons.values()), apps_windows.png(1, 1, b"\xff" * 4))
-    win.icons = {name: win.icons.get(name, sample) for name in apps_windows.APPS}
-    win._later(win._call, "apps", list(win.icons))
+    sample = apps_windows.icon("Claude_pzs8sxrjxfjjc!Claude") or apps_windows.png(1, 1, b"\xff" * 4)
+    apps_windows.icon = lambda app_id: sample  # every app counts as installed here
+    store = [{"id": i, "name": n} for i, n in (("Claude_pzs8sxrjxfjjc!Claude", "Claude"), ("com.google.gemini.windows", "Gemini"), ("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp"),
+             ("com.squirrel.Discord.Discord", "Discord"), ("D5EA27B7.Duolingo-LearnLanguagesforFree_yx6k7tf7xvsea!App", "Duolingo"), ("Notes.App!App", "Notes"))]
+    apps_windows.installed = lambda: store
+    hub.config.data.pop("apps", None)
+    win._later(win._load_row)
+    win._later(lambda: win._call("apps", win._public_row()))
+    time.sleep(0.6)
+    home()
+    keys = "return [...document.querySelectorAll('#apps button')].map(b => b.getAttribute('aria-label'))"
+    check("a new installation has Claude, WhatsApp and Discord", js(keys) == ["Go back to the last app", "Open Claude", "Open WhatsApp", "Open Discord", "Choose the apps in this row"], js(keys))
+    js("document.querySelector('#apps .add').click()")
+    time.sleep(2)
+    view = "return document.getElementById('apps-view').innerText"
+    check("the + lists the installed apps", "Duolingo" in js(view) and "Notes" in js(view), js(view)[:200])
+    js("const i = document.querySelector('#apps-view input'); i.value = 'duo'; i.dispatchEvent(new Event('input'))")
+    time.sleep(0.3)
+    check("search narrows the list", js("return [...document.querySelectorAll('.others .pick span')].map(s => s.textContent)") == ["Duolingo"])
+    js("document.querySelector('.others .pick .soft').click()")
+    time.sleep(0.6)
+    js("const i = document.querySelector('#apps-view input'); i.value = 'gem'; i.dispatchEvent(new Event('input'))")
+    time.sleep(0.3)
+    js("document.querySelector('.others .pick .soft').click()")
+    time.sleep(0.6)
+    check("added apps are kept", [a["name"] for a in hub.config.get("apps")] == ["Claude", "WhatsApp", "Discord", "Duolingo", "Gemini"], hub.config.get("apps"))
+    shot("picker")
+    js("[...document.querySelectorAll('#apps-view .pick')].find(p => p.textContent.startsWith('Discord')).querySelector('.soft').click()")
+    time.sleep(0.6)
+    check("Remove takes one out", [a["name"] for a in hub.config.get("apps")] == ["Claude", "WhatsApp", "Duolingo", "Gemini"])
+    js("const i = document.querySelector('#apps-view input'); i.value = 'disc'; i.dispatchEvent(new Event('input'))")
+    time.sleep(0.3)
+    js("document.querySelector('.others .pick .soft').click()")
+    time.sleep(0.6)
+    js("document.getElementById('back').click()")
     time.sleep(0.4)
     apps_windows.launch, windows.show_window = did.append, lambda hwnd: did.append("back")
     apps_windows.previous_window = lambda current: 1
     real, windows.show_process = windows.show_process, lambda pid: False
     buttons = "document.querySelectorAll('#apps button')"
-    for i in range(js(f"return {buttons}.length")):
+    for i in range(js(f"return {buttons}.length") - 1):
         if js("return document.getElementById('island').dataset.mode") != "open":
             js("document.getElementById('pill').click()")
             time.sleep(0.3)
@@ -120,7 +167,7 @@ def check_apps():
             shot("apps")
         js(f"{buttons}[{i}].click()")
         time.sleep(0.5)
-    check("each icon does its own thing", did == ["back", *(n for n in win.icons if n != "gemini")], did)
+    check("each icon does its own thing", did == ["back", *(a["id"] for a in win.row if a["key"] != "gemini")], did)
     windows.show_process = real
 
 
@@ -253,6 +300,7 @@ def check_messages():
     rows.clear()
     time.sleep(1.5)
     home()
+    check("a line separates sessions from messages", js("return getComputedStyle(document.getElementById('messages')).borderTopWidth") == "1px")
     check("a message stays after its notification is gone", "Caio" in js("return document.getElementById('messages').textContent"))
     shot("kept")
     count = "return document.querySelectorAll('#sessions .session').length"
@@ -370,6 +418,7 @@ def script():
     check_claude()
     if sandbox.WINDOWS:
         check_apps()
+        check_player()
         check_gemini()
         check_messages()
     js("document.getElementById('pill').click()")

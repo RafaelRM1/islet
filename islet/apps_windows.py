@@ -1,18 +1,27 @@
-"""The row of app icons on the island: go back to the last app, or open one of these.
+"""The row of app icons on the island: go back to the last app, or open one the user chose.
 
 The icons are the ones Windows shows for the installed apps, so no logo is shipped with Islet
 and an app that is not installed has no button.
 """
 import ctypes
+import hashlib
+import json
 import os
 import struct
+import subprocess
+import unicodedata
 import uuid
 import zlib
 from ctypes import wintypes as w
 
-# In the order they appear. The Gemini button opens a conversation on the island; the others open the app.
-APPS = {"claude": "Claude_pzs8sxrjxfjjc!Claude", "gemini": "com.google.gemini.windows", "whatsapp": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App",
-        "discord": "com.squirrel.Discord.Discord", "duolingo": "D5EA27B7.Duolingo-LearnLanguagesforFree_yx6k7tf7xvsea!App"}
+# Apps Islet knows something about. Gemini's button opens a conversation on the island, and Claude's
+# goes to the window of the latest session; any other app just opens.
+KNOWN = {"Claude_pzs8sxrjxfjjc!Claude": "claude", "com.google.gemini.windows": "gemini", "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App": "whatsapp",
+         "com.squirrel.Discord.Discord": "discord", "D5EA27B7.Duolingo-LearnLanguagesforFree_yx6k7tf7xvsea!App": "duolingo"}
+# The row a new installation starts with. The user adds and removes apps on the island.
+DEFAULT = [{"id": "Claude_pzs8sxrjxfjjc!Claude", "name": "Claude"}, {"id": "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "name": "WhatsApp"},
+           {"id": "com.squirrel.Discord.Discord", "name": "Discord"}]
+MAX_APPS = 8  # what fits in one row
 IMAGE_FACTORY = "bcc18b79-ba16-442f-80c4-8a59c30c463b"  # IShellItemImageFactory
 ICON_ONLY = 4
 SIZE = 96
@@ -92,9 +101,36 @@ def icon(app_id):
         ctypes.WINFUNCTYPE(w.ULONG, ctypes.c_void_p)(table[2])(item)
 
 
-def icons():
-    """{name: PNG} for the apps that are installed. Runs on the window's own thread, which has COM ready."""
-    return {name: data for name, app_id in APPS.items() if (data := icon(app_id))}
+def key(app_id):
+    """A short name for an app, safe in a web address."""
+    return KNOWN.get(app_id) or "a" + hashlib.sha1(app_id.encode()).hexdigest()[:12]
+
+
+def chosen(saved):
+    """The apps the user wants in the row: [{id, name}], or the default before any choice."""
+    if not isinstance(saved, list):
+        return list(DEFAULT)
+    out, seen = [], set()
+    for app in saved:
+        if isinstance(app, dict) and isinstance(app.get("id"), str) and isinstance(app.get("name"), str) and app["id"] not in seen:
+            seen.add(app["id"])
+            out.append({"id": app["id"][:300], "name": app["name"][:80]})
+    return out[:MAX_APPS]
+
+
+def installed():
+    """[{id, name}] of the apps in the Start menu, by name. Asks Windows the way the Start menu does."""
+    script = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-StartApps | Select-Object Name, AppID | ConvertTo-Json -Compress"
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, timeout=30,
+                             creationflags=subprocess.CREATE_NO_WINDOW).stdout
+        rows = json.loads(out.decode("utf-8", "replace") or "[]")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    rows = [rows] if isinstance(rows, dict) else rows
+    apps = {r["AppID"]: r["Name"] for r in rows if isinstance(r, dict) and r.get("AppID") and r.get("Name")}
+    plain = lambda name: "".join(c for c in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(c))  # noqa: E731
+    return sorted(({"id": i, "name": n} for i, n in apps.items()), key=lambda a: plain(a["name"]))  # "água" with the a's
 
 
 def _pid(hwnd):
@@ -132,5 +168,5 @@ def previous_window(current):
     return choose_previous([f for f in found if f[1] != os.getpid()], _pid(current) if current else 0)
 
 
-def launch(name):
-    os.startfile(rf"shell:AppsFolder\{APPS[name]}")
+def launch(app_id):
+    os.startfile(rf"shell:AppsFolder\{app_id}")

@@ -132,9 +132,17 @@ ligadas e, em **Privacidade e segurança**, **Notificações**, se os aplicativo
 ## Ícones de atalho
 
 Com a ilha aberta, há uma fileira de ícones acima do que está tocando. A seta volta ao aplicativo que você
-usava antes. Os outros abrem o Claude, o WhatsApp, o Discord e o Duolingo. O do Gemini abre uma conversa na
-própria ilha. Só aparecem os que estão instalados, e o do Claude leva ao terminal se a sessão mais recente
-estiver em um.
+usava antes. Ela começa com o Claude, o WhatsApp e o Discord, se estiverem instalados.
+
+- O **+** no fim da fileira abre a lista dos aplicativos do menu Iniciar. Busque pelo nome, clique em **Add** para
+  pôr um ícone e em **Remove** para tirar. Cabem até 8.
+- O do Gemini abre uma conversa na própria ilha. O do Claude leva ao terminal se a sessão mais recente estiver em um.
+  Os outros só abrem o aplicativo.
+
+## Player
+
+Clique no título do que está tocando para ir até lá. Num navegador, a ilha procura a aba pelo título e a traz para a
+frente, mesmo que esteja atrás de outras. Em outros aplicativos, ela traz a janela do aplicativo.
 
 ## Conversar com o Gemini na ilha
 

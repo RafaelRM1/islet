@@ -191,6 +191,7 @@ The result is `build\IsletSetup.exe`. Use `-Work C:\some\short\path` if the fold
 | Network | NetworkManager, Avahi, ufw (`network_linux.py`) | `network_windows.py` |
 | WhatsApp and Discord messages | No | From Windows notifications (`messages_windows.py`, `toast_windows.py`) |
 | Row of app icons: last app, Claude, Gemini, WhatsApp, Discord, Duolingo | No | `apps_windows.py` |
+| Clicking the player shows the page or app that plays | MPRIS Raise | UI Automation finds the browser tab (`playing_windows.py`) |
 | Talking to Gemini on the island | No | `gemini.py`, `secret.py` |
 | Temperature | Shown | Not shown: Windows reserves it for administrators |
 

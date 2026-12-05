@@ -36,13 +36,26 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #asks:empty, #sessions:empty, #messages:empty { display: none; }
 #asks .body { max-height: 230px; }
 #sessions { overflow: auto; min-height: 56px; flex: 0 1 auto; }
-#messages { overflow: auto; max-height: 176px; flex: none; border-top: 1px solid var(--line); padding-top: 8px; }
+#messages { overflow: auto; max-height: 176px; flex: none; }
+#sessions:not(:empty) ~ #messages:not(:empty) { border-top: 1px solid var(--line); padding-top: 10px; } /* the same kind of line as the other blocks */
 #messages .message { -webkit-line-clamp: 1; }
-#apps { display: flex; justify-content: center; align-items: center; gap: 18px; flex: none; padding: 4px 0 6px; }
+/* Lines make blocks: sessions and messages, icons, player, meters. */
+#apps { display: flex; justify-content: center; align-items: center; gap: 18px; flex: none; padding: 12px 0 6px; border-top: 1px solid var(--line); }
 #apps button { width: 46px; height: 46px; border-radius: 50%; padding: 0; display: grid; place-items: center; overflow: hidden; background: var(--raise-2); transition: transform .16s ease, filter .16s; }
 #apps button:hover { transform: scale(1.1); filter: brightness(1.1); } #apps button:active { transform: scale(.95); }
+#apps .add { background: none; box-shadow: 0 0 0 1.5px var(--line) inset; color: var(--dim); width: 34px; height: 34px; }
+#apps .add:hover { color: var(--text); }
+#apps-view input { background: var(--raise); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; }
+.picks { display: flex; flex-direction: column; gap: 4px; }
+.picks.others { max-height: 230px; overflow: auto; overscroll-behavior: contain; }
+.pick { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 4px 6px; border-radius: 12px; }
+.pick:hover { background: var(--raise); }
+.pick img { width: 28px; height: 28px; border-radius: 50%; }
+.pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pick .soft:disabled { opacity: .45; cursor: default; }
 #apps img { width: 100%; height: 100%; display: block; }
 #empty { color: var(--dim); padding: 14px 12px; }
+#widgets .media:not([hidden]) { border-bottom: 1px solid var(--line); margin: 0 -12px; padding: 0 12px 12px; } /* as wide as the other lines */
 #widgets { border-top: 1px solid var(--line); padding: 12px 12px 2px; display: flex; flex-direction: column; gap: 12px; flex: none; }
 /* The message gets the room: it alone scrolls, and nothing else gives way to it. */
 #talk-view { user-select: none; -webkit-user-select: none; overflow: hidden; min-height: 0; }

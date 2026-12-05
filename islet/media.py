@@ -51,7 +51,8 @@ class Media:
         self.art_path = self._art(meta.get("mpris:artUrl"))
         return {"title": str(meta["xesam:title"])[:200], "artist": (", ".join(artist) if isinstance(artist, list) else str(artist))[:200],
                 "playing": not paused, "next": bool(p.get("CanGoNext")), "previous": bool(p.get("CanGoPrevious")),
-                "art": str(abs(hash((self.art_path, meta["xesam:title"])))) if self.art_path else None}
+                "art": str(abs(hash((self.art_path, meta["xesam:title"])))) if self.art_path else None,
+                "canOpen": True}
 
     @staticmethod
     def _art(url):
@@ -71,6 +72,16 @@ class Media:
             return None
         kind = next((t for magic, t in IMAGES.items() if data.startswith(magic)), None)
         return (kind, data) if kind else None
+
+    def open(self):
+        """Ask the player to come forward (MPRIS Raise). Returns what went wrong, or None."""
+        try:
+            if self.current:
+                self._call(self.current, PATH, "org.mpris.MediaPlayer2", "Raise")
+                return None
+        except GLib.Error:
+            pass
+        return "The player did not come forward."
 
     def control(self, action):
         if self.current and action in ACTIONS:
