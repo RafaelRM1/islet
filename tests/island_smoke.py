@@ -210,6 +210,37 @@ def check_apps_linux():
     check("Linux: WhatsApp opens through Ferdium and each icon does its own thing", did == ["back", *(a["id"] for a in win.row)] and apps_linux.WHATSAPP in did, did)
 
 
+def check_messages_linux():
+    from islet import apps_linux
+    copied, launched = [], []
+    win._copy = copied.append  # never the real clipboard
+    apps_linux.launch = launched.append
+    talk = "return document.getElementById('talk-view').textContent"
+    mode = "return document.getElementById('island').dataset.mode"
+    hub.messages.turn(True)
+    time.sleep(0.5)
+    hub.messages.add("whatsapp", "Ana", "Almoço hoje?")
+    time.sleep(1)
+    check("Linux: a new message shows in the pill", "Almoço hoje?" in js("return document.getElementById('pill-text').textContent"))
+    js("document.getElementById('pill').click()")
+    time.sleep(0.4)
+    check("Linux: it offers to copy the reply and open WhatsApp", "Copy and open WhatsApp" in js(talk), js(talk))
+    shot("talk-linux")
+    js("document.querySelector('#talk-view .bubble').click()")
+    time.sleep(0.5)
+    check("Linux: clicking the message again opens WhatsApp", launched == [apps_linux.WHATSAPP] and js(mode) == "compact", launched)
+    launched.clear()
+    hub.messages.add("whatsapp", "Ana", "Almoço hoje? 2")
+    time.sleep(1)
+    js("document.getElementById('pill').click()")
+    time.sleep(0.4)
+    js("const b = document.querySelector('#talk-view textarea'); b.value = 'Já vou'; b.dispatchEvent(new Event('input')); document.getElementById('talk-view').requestSubmit()")
+    time.sleep(1)
+    check("Linux: the reply is copied and WhatsApp opens in Ferdium", copied == ["Já vou"] and launched == [apps_linux.WHATSAPP] and js(mode) == "compact", (copied, launched))
+    check("Linux: the message is gone after", hub.messages.state["items"] == [], hub.messages.state["items"])
+    hub.messages.turn(False)
+
+
 def check_gemini():
     from islet import gemini
     sent = []
@@ -462,6 +493,7 @@ def script():
         check_messages()
     else:
         check_apps_linux()
+        check_messages_linux()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     js("document.getElementById('phone').click()")

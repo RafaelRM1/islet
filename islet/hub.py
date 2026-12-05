@@ -19,7 +19,8 @@ if paths.WINDOWS:
     from .messages_windows import Messages
 else:
     from .media import Media
-    Gemini = Messages = None  # the row of apps they belong to is Windows only
+    from .messages_linux import Messages
+    Gemini = None  # talking to Gemini is Windows only
 
 
 class Hub:
