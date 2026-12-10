@@ -59,6 +59,9 @@ message again to bring that agent's app or terminal forward.
 The island sits 34 pixels below the top of the screen, to clear browser
 tabs. To change that, set `"top"` (pixels) in `config.json` and start Islet again.
 
+With more than one screen, the sliders at the top right of the open island show them as they stand on your desk:
+click one to move the island there. Islet remembers it, and uses the main screen while that one is not connected.
+
 ## Writing to Claude Code
 
 When a Claude Code turn ends, open its session on the island, write, and press Enter. The session

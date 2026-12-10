@@ -67,11 +67,21 @@ class Island(Bridge, Gtk.Window):
         self.view.load_uri("islet://app/desktop.html")
         self.show_all()
 
+    def screens(self):
+        """[{id, primary, rect, work}] of the connected screens. The id is the monitor's model and where it stands."""
+        display, out = Gdk.Display.get_default(), []
+        for i in range(display.get_n_monitors()):
+            m = display.get_monitor(i)
+            g, a = m.get_geometry(), m.get_workarea()  # the work area leaves room for a panel at the top
+            out.append({"id": f"{m.get_model() or 'screen'}@{g.x},{g.y}", "primary": m.is_primary() or display.get_n_monitors() == 1,
+                        "rect": [g.x, g.y, g.width, g.height], "work": [a.x, a.y, a.width, a.height]})
+        return out
+
     def place(self):
-        display = Gdk.Display.get_default()
-        monitor = display.get_primary_monitor() or display.get_monitor(0)
-        area = monitor.get_workarea()  # leaves room for a panel at the top
-        self.move(area.x + (area.width - WIDTH) // 2, area.y + self.top())
+        chosen = self.screen()
+        if chosen:
+            x, y, width, _ = chosen["work"]
+            self.move(x + (width - WIDTH) // 2, y + self.top())
 
     def _shape(self, rect):
         """Only the island itself takes clicks; the rest of the window is see-through to them."""

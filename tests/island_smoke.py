@@ -284,6 +284,29 @@ def check_gemini():
     time.sleep(0.4)
 
 
+def check_settings():
+    main = {"id": "main", "primary": True, "rect": [0, 0, 1920, 1080], "work": [0, 0, 1920, 1032]}
+    side = {"id": "side", "primary": False, "rect": [1920, 0, 1366, 768], "work": [1920, 0, 1366, 720]}
+    real_screens, real_place, placed = win.screens, win.place, []
+    win.screens, win.place = (lambda: [main, side]), (lambda: placed.append(win.screen()["id"]))
+    home()
+    js("document.getElementById('settings').click()")
+    time.sleep(0.8)
+    screens = "return [...document.querySelectorAll('#settings-view .screen')].map(b => [b.querySelector('strong').textContent, b.getAttribute('aria-pressed'), b.offsetWidth > b.offsetHeight])"
+    check("the gear opens the settings with the screens as they stand", js(screens) == [["Screen 1", "true", True], ["Screen 2", "false", True]]
+          and js("const [a, b] = document.querySelectorAll('#settings-view .screen'); return a.offsetLeft < b.offsetLeft && a.offsetHeight > b.offsetHeight"), js(screens))
+    shot("settings")
+    js("document.querySelectorAll('#settings-view .screen')[1].click()")
+    time.sleep(0.6)
+    check("clicking a screen moves the island there and remembers it", placed == ["side"] and hub.config.get("screen") == "side"
+          and js(screens)[1][1] == "true", (placed, js(screens)))
+    hub.config.set("screen", None)
+    win.screens, win.place = real_screens, real_place
+    js("document.getElementById('settings').click()")
+    time.sleep(0.3)
+    check("the gear again goes back", js("return document.getElementById('home').hidden") is False)
+
+
 def check_discord():
     from fake_discord import FakeDiscord
     from islet import discord_rpc
@@ -564,10 +587,12 @@ def script():
         check_player()
         check_gemini()
         check_discord()
+        check_settings()
         check_messages()
     else:
         check_apps_linux()
         check_messages_linux()
+        check_settings()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     js("document.getElementById('phone').click()")

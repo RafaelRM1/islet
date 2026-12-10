@@ -32,6 +32,26 @@ class Bridge:
         value = self.hub.config.get("top")
         return min(max(value, 0), 300) if isinstance(value, int) else 0
 
+    # -- which screen the island sits on --------------------------------------
+    def screen(self):
+        """The screen the user chose, or the main one if they chose none or it is not connected now."""
+        found = self.screens()
+        want = self.hub.config.get("screen")
+        return (next((s for s in found if s["id"] == want), None) or next((s for s in found if s["primary"]), None)
+                or (found[0] if found else None))
+
+    def _public_screens(self):
+        here = self.screen()
+        found = sorted(self.screens(), key=lambda s: (s["rect"][0], s["rect"][1]))  # numbered left to right, as they stand
+        return [{"id": s["id"], "name": f"Screen {i}", "primary": s["primary"], "rect": s["rect"], "here": bool(here) and s["id"] == here["id"]}
+                for i, s in enumerate(found, 1)]
+
+    def _choose_screen(self, screen_id):
+        if any(s["id"] == screen_id for s in self.screens()):
+            self.hub.config.set("screen", screen_id)
+            self.place()
+        return self._public_screens()
+
     def page(self, name):
         """(type, bytes) of something the page may load, or None."""
         if name in PAGE_FILES:
@@ -113,6 +133,10 @@ class Bridge:
             hub.discord.leave()
         elif op == "discord.toggle":
             hub.discord.toggle(m["what"])
+        elif op == "screens":
+            self._call("reply", m["reply"], self._public_screens())
+        elif op == "screen.set":
+            self._call("reply", m["reply"], self._choose_screen(str(m.get("id"))))
         elif op == "phone.look":
             self.push("phone")
         elif op == "phone.code":
