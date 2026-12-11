@@ -418,6 +418,38 @@ class Tls(unittest.TestCase):
 
 
 class Misc(unittest.TestCase):
+    def test_choosing_the_screen(self):
+        from islet.bridge import Bridge
+
+        class Window(Bridge):
+            def __init__(self, found):
+                self.found, self.placed, self.hub = found, 0, mock.Mock(config=hubmod.Config())
+
+            def screens(self):
+                return self.found
+
+            def place(self):
+                self.placed += 1
+
+        main = {"id": r"\\.\DISPLAY1", "primary": True, "rect": [0, 0, 1920, 1080], "work": [0, 0, 1920, 1032]}
+        side = {"id": r"\\.\DISPLAY2", "primary": False, "rect": [-1366, 200, 1366, 768], "work": [-1366, 200, 1366, 720]}
+        win = Window([main, side])
+        win.hub.config.set("screen", None)
+        self.assertEqual(win.screen(), main, "the main screen until one is chosen")
+        shown = win._public_screens()
+        self.assertEqual([(s["name"], s["primary"], s["here"]) for s in shown], [("Screen 1", False, False), ("Screen 2", True, True)], "numbered left to right")
+        self.assertEqual(win._choose_screen("nonsense"), shown, "an unknown screen changes nothing")
+        self.assertEqual(win.placed, 0)
+        win._choose_screen(side["id"])
+        self.assertEqual((win.hub.config.get("screen"), win.placed, win.screen()), (side["id"], 1, side))
+        win.found = [main]
+        self.assertEqual(win.screen(), main, "back on the main screen while the chosen one is not connected")
+        win.found = [main, side]
+        self.assertEqual(win.screen(), side, "and on the chosen one again when it comes back")
+        win.found = []
+        self.assertIsNone(win.screen())
+        win.hub.config.set("screen", None)
+
     def test_thermal(self):
         self.assertEqual([system.thermal_state(t, 100, False) for t in (50, 80, 92, 98)], ["nominal", "fair", "serious", "critical"])
         self.assertEqual(system.thermal_state(60, 100, True), "serious")

@@ -9,6 +9,7 @@ DEFAULTS = {
     "phone": {"mode": "off", "iface": None, "network": None, "port": 8737},
     # How far below the top of the screen the island sits: just enough to clear browser tabs.
     "top": 34,
+    "screen": None,  # which screen the island sits on (its id from the window code); the main one when unset or gone
     "messages": {"on": False},  # WhatsApp and Discord notifications on the island (Windows)
     "gemini": {"model": "gemini-3.8-flash"},  # used only once the user saves a key on the island
     # Servers, channels and calls through the Discord app's local RPC, with the user's own application (Windows)

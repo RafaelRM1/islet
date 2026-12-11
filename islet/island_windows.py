@@ -73,6 +73,31 @@ _g.CreateRectRgn.restype = w.HRGN
 _k.GetModuleHandleW.argtypes, _k.GetModuleHandleW.restype = [w.LPCWSTR], w.HMODULE
 
 
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("monitor", w.RECT), ("work", w.RECT), ("flags", w.DWORD), ("device", w.WCHAR * 32)]
+
+
+_EACH_MONITOR = ctypes.WINFUNCTYPE(w.BOOL, w.HMONITOR, w.HDC, ctypes.POINTER(w.RECT), w.LPARAM)
+_u.EnumDisplayMonitors.argtypes = [w.HDC, ctypes.POINTER(w.RECT), _EACH_MONITOR, w.LPARAM]
+_u.GetMonitorInfoW.argtypes = [w.HMONITOR, ctypes.POINTER(_MonitorInfo)]
+
+
+def screens():
+    """[{id, primary, rect, work}] of the connected screens, in pixels of the whole desktop. The id is
+    Windows' name for the display (\\\\.\\DISPLAY2), which stays the same while it stays connected."""
+    out = []
+
+    def each(monitor, _dc, _rect, _data):
+        info = _MonitorInfo()
+        info.size = ctypes.sizeof(info)
+        if _u.GetMonitorInfoW(monitor, ctypes.byref(info)):
+            box = lambda r: [r.left, r.top, r.right - r.left, r.bottom - r.top]  # noqa: E731
+            out.append({"id": info.device, "primary": bool(info.flags & 1), "rect": box(info.monitor), "work": box(info.work)})
+        return True
+    _u.EnumDisplayMonitors(None, None, _EACH_MONITOR(each), 0)
+    return out
+
+
 class _WindowClass(ctypes.Structure):
     _fields_ = [("style", w.UINT), ("proc", _PROC), ("class_extra", ctypes.c_int), ("window_extra", ctypes.c_int), ("instance", w.HINSTANCE),
                 ("icon", w.HICON), ("cursor", w.HANDLE), ("background", w.HBRUSH), ("menu", w.LPCWSTR), ("name", w.LPCWSTR)]
@@ -176,13 +201,21 @@ class Island(Bridge):
     def _scale(self):
         return _u.GetDpiForWindow(self.hwnd) / 96
 
+    def screens(self):
+        return screens()
+
     def place(self):
-        area = w.RECT()
-        _u.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)  # the main screen without its taskbar
+        chosen = self.screen()
+        if chosen:
+            left, top, wide, _ = chosen["work"]  # without the taskbar
+        else:
+            area = w.RECT()
+            _u.SystemParametersInfoW(0x30, 0, ctypes.byref(area), 0)  # the main screen without its taskbar
+            left, top, wide = area.left, area.top, area.right - area.left
         for _ in range(2):  # moving to a screen with another scale changes our size
             scale = self._scale()
             width, height = round(WIDTH * scale), round(HEIGHT * scale)
-            _u.SetWindowPos(self.hwnd, HWND_TOPMOST, area.left + (area.right - area.left - width) // 2, area.top + round(self.top() * scale), width, height, SWP_NOACTIVATE)
+            _u.SetWindowPos(self.hwnd, HWND_TOPMOST, left + (wide - width) // 2, top + round(self.top() * scale), width, height, SWP_NOACTIVATE)
         if self.controller:
             self.controller.Bounds = Rectangle(0, 0, width, height)
         self._shape(self.rect)

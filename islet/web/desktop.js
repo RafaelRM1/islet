@@ -170,6 +170,7 @@ function show(next) {
   }
   if (view === "chats") renderChats()
   if (view === "discord") renderDiscordSettings()
+  if (view === "settings") renderSettings()
   if (view === "city") {
     $("city").value = status.weather?.city ?? ""
     $("city-error").textContent = ""
@@ -180,6 +181,8 @@ $("phone").addEventListener("click", () => show("phone"))
 $("chats").addEventListener("click", () => show("chats"))
 $("discord-settings").addEventListener("click", () => show("discord"))
 $("weather").addEventListener("click", () => show("city"))
+$("settings").append(icon("gear", 16))
+$("settings").addEventListener("click", () => show(view === "settings" ? "home" : "settings"))
 $("back").addEventListener("click", () => show("home"))
 $("quit").addEventListener("click", () => post("quit"))
 $("city-view").addEventListener("submit", async (e) => {
@@ -296,6 +299,8 @@ function render() {
     $("chats-view").hidden = view !== "chats"
     $("apps-view").hidden = view !== "apps"
     $("discord-view").hidden = view !== "discord"
+    $("settings-view").hidden = view !== "settings"
+    $("settings").classList.toggle("on", view === "settings")
     $("talk-view").hidden = view !== "talk"
     $("gemini-view").hidden = view !== "gemini"
     $("city-view").hidden = view !== "city"
@@ -754,6 +759,44 @@ function renderDiscordSettings() {
     : el("button", { class: "soft", type: "button", text: "Show Discord on the island", onclick: () => post("discord.turn", { on: true }) }),
   el("button", { class: "link", type: "button", text: "Remove the application's secret", onclick: () => post("discord.forget") })))
   box.replaceChildren(...parts)
+}
+
+// ---------------------------------------------------------------- settings: which screen the island sits on
+let screens = null
+
+async function renderSettings() {
+  const box = $("settings-view")
+  if (!screens) box.replaceChildren(el("h2", { text: "Settings" }), el("p", { class: "hint", text: "Looking for your screens…" }))
+  screens = await ask("screens")
+  if (view === "settings") drawSettings()
+}
+
+function drawSettings() {
+  const box = $("settings-view")
+  // The screens as they stand on the desk, scaled down, like Windows' own display settings.
+  const left = Math.min(...screens.map((s) => s.rect[0])), top = Math.min(...screens.map((s) => s.rect[1]))
+  const wide = Math.max(...screens.map((s) => s.rect[0] + s.rect[2])) - left, high = Math.max(...screens.map((s) => s.rect[1] + s.rect[3])) - top
+  const scale = Math.min(500 / wide, 150 / high)
+  const px = (n) => `${Math.round(n)}px`
+  // Sizes go through the style object: the page's rules forbid style attributes.
+  const sized = (node, box) => (Object.assign(node.style, box), node)
+  const map = sized(el("div", { class: "screens" }, ...screens.map((s) => sized(
+    el("button", { class: `screen${s.here ? " here" : ""}`, type: "button", "aria-pressed": String(s.here), "aria-label": `${s.name}${s.primary ? ", main" : ""}, ${s.rect[2]} by ${s.rect[3]}`,
+      onclick: async () => {
+        if (s.here) return
+        screens = await ask("screen.set", { id: s.id })
+        if (view === "settings") drawSettings()
+      } },
+    el("span", { class: "pin" }), el("strong", { text: s.name }), el("span", { text: `${s.rect[2]} × ${s.rect[3]}${s.primary ? " · main" : ""}` })),
+    { left: px((s.rect[0] - left) * scale), top: px((s.rect[1] - top) * scale), width: px(s.rect[2] * scale - 6), height: px(s.rect[3] * scale - 6) }))),
+  { width: px(wide * scale), height: px(high * scale) })
+  box.replaceChildren(
+    el("h2", { text: "Settings" }),
+    el("h3", { text: "Screen" }),
+    el("p", { class: "hint", text: screens.length > 1
+      ? "Click a screen to move the island there. Islet remembers it, and goes back to the main screen while that one is not connected."
+      : "The island is on your only screen. Connect another and it appears here." }),
+    map)
 }
 
 // ---------------------------------------------------------------- iPhone settings
