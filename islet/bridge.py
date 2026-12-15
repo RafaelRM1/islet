@@ -29,8 +29,19 @@ class Bridge:
             hub.discord.listeners.append(lambda: self.push("discord"))
 
     def top(self):
+        """Pixels between the top of the screen and the island: none while it is stuck to the edge."""
+        if self.hub.config.get("edge") is not False:
+            return 0
         value = self.hub.config.get("top")
         return min(max(value, 0), 300) if isinstance(value, int) else 0
+
+    def _layout(self):
+        return {"edge": self.hub.config.get("edge") is not False}
+
+    def _set_edge(self, on):
+        self.hub.config.set("edge", bool(on))
+        self.place()
+        self._call("layout", self._layout())
 
     # -- which screen the island sits on --------------------------------------
     def screen(self):
@@ -93,6 +104,7 @@ class Bridge:
         op, hub = m["op"], self.hub
         if op == "ready":
             self.ready = True
+            self._call("layout", self._layout())
             for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else []), *(["gemini"] if hub.gemini else []), *(["discord"] if hub.discord else [])):
                 self.push(kind)
         elif op == "shape":
@@ -133,6 +145,8 @@ class Bridge:
             hub.discord.leave()
         elif op == "discord.toggle":
             hub.discord.toggle(m["what"])
+        elif op == "edge.set":
+            self._set_edge(m.get("on"))
         elif op == "screens":
             self._call("reply", m["reply"], self._public_screens())
         elif op == "screen.set":

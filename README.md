@@ -56,8 +56,10 @@ On Linux, the packages it uses (`python3-gi`, `python3-psutil`, `python3-qrcode`
 Click a session to see its whole last message. The X hides it until something new happens in it. On Windows, click the
 message again to bring that agent's app or terminal forward.
 
-The island sits 34 pixels below the top of the screen, to clear browser
-tabs. To change that, set `"top"` (pixels) in `config.json` and start Islet again.
+The closed island is stuck to the top edge of the screen, like a notch, and opens when the cursor rests on it
+for a moment; it closes when the cursor leaves. A request from an agent shows in the pill instead of opening it.
+In Settings (the sliders at the top right of the open island), turn off "Stick to the top edge" to have it sit
+34 pixels lower, clear of browser tabs; set `"top"` (pixels) in `config.json` to change that distance.
 
 With more than one screen, the sliders at the top right of the open island show them as they stand on your desk:
 click one to move the island there. Islet remembers it, and uses the main screen while that one is not connected.

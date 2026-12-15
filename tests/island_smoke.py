@@ -300,6 +300,15 @@ def check_settings():
     time.sleep(0.6)
     check("clicking a screen moves the island there and remembers it", placed == ["side"] and hub.config.get("screen") == "side"
           and js(screens)[1][1] == "true", (placed, js(screens)))
+    switch = "return document.querySelector('#settings-view .switch').getAttribute('aria-checked')"
+    check("the island is stuck to the top edge to begin with", js(switch) == "true" and win.top() == 0, js(switch))
+    js("document.querySelector('#settings-view .switch').click()")
+    time.sleep(0.5)
+    check("turning that off puts it a little lower, as before", js(switch) == "false" and hub.config.get("edge") is False and win.top() == 34
+          and not js("return document.documentElement.classList.contains('edge')") and len(placed) == 2, (js(switch), placed))
+    js("document.querySelector('#settings-view .switch').click()")
+    time.sleep(0.5)
+    check("and back on", js(switch) == "true" and win.top() == 0 and js("return document.documentElement.classList.contains('edge')"))
     hub.config.set("screen", None)
     win.screens, win.place = real_screens, real_place
     js("document.getElementById('settings').click()")
@@ -377,8 +386,15 @@ def check_discord():
     check("hidden when turned off", js("return document.getElementById('discord').hidden"))
 
 
+def away():
+    """The cursor leaves the island, which closes after a moment."""
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseleave'))")
+    time.sleep(1)
+
+
 def home():
-    """Show the lists. The island closes by itself when something happens and no cursor is on it, and they are only drawn while open."""
+    """Show the lists, with the cursor on the island as a person's would be. It closes when no cursor is on it, and they are only drawn while open."""
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseenter'))")
     for _ in range(3):
         where = js("return [document.getElementById('island').dataset.mode, document.getElementById('home').hidden]")
         if where == ["open", False]:
@@ -391,6 +407,7 @@ def check_messages():
     from islet import messages_windows
     from islet.toast_windows import Target
     rows, opened, sent = [(1, "com.squirrel.Discord.Discord", ["Old", "from before"], time.time() - 60)], [], []
+    away()  # a message arrives while the island is closed
     hub.messages._target = lambda key, app: Target(app, reply="r", box="b") if "WhatsApp" in app else Target(app)
     hub.messages.reply = lambda mid, text: sent.append((mid[:2], text))
     win._copy = lambda text: opened.append(text)
@@ -479,6 +496,10 @@ def check_messages():
     demo.hook("claude", "d9", "UserPromptSubmit", "/home/demo/site", prompt="again")
     time.sleep(0.6)
     home()
+    for _ in range(20):  # the open island adds it to the list as it comes
+        if js(count) == n:
+            break
+        time.sleep(0.1)
     check("it comes back when something happens", js(count) == n, [n, js(count), js(mode), js("return document.getElementById('sessions').textContent")])
     js("document.getElementById('chats').click()")
     time.sleep(0.4)
@@ -547,6 +568,7 @@ def script():
             break
     time.sleep(0.5)
     check("starts as a small pill", shapes and shapes[-1][3] == 38 and shapes[-1][2] < 100, shapes[-1:])
+    check("stuck to the top edge", shapes[-1][1] == 0 and js("return document.documentElement.classList.contains('edge')"), shapes[-1:])
     demo.hook("claude", "d1", "UserPromptSubmit", "/home/demo/api-server", prompt="Run the tests")
     demo.hook("claude", "d1", "PreToolUse", "/home/demo/api-server", tool_name="Bash", tool_input={"command": "npm test"})
     demo.hook("codex", "d2", "UserPromptSubmit", "/home/demo/storefront", prompt="x")
@@ -555,8 +577,15 @@ def script():
     check("pill shows the session that just finished", "storefront" in js("return document.getElementById('pill-text').textContent"))
     shot("pill")
     t, out = ask("rm -rf build <img src=x onerror=alert(1)>")
-    time.sleep(0.45)
-    check("opens by itself and ignores clicks at first", all(d for _, d in js(BUTTONS)) and js("return document.getElementById('island').dataset.mode") == "open", js(BUTTONS))
+    time.sleep(0.6)
+    mode = "return document.getElementById('island').dataset.mode"
+    check("a request does not open the island by itself, the pill shows it", js(mode) == "compact"
+          and js("return document.getElementById('pill').dataset.state") == "permission", js(mode))
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseenter'))")
+    time.sleep(0.05)
+    check("a cursor passing by does not open it", js(mode) == "compact")
+    time.sleep(0.4)
+    check("resting the cursor on it opens it, and its buttons ignore clicks at first", js(mode) == "open" and all(d for _, d in js(BUTTONS)), js(BUTTONS))
     js("document.querySelector('.ask .allow').click()")
     time.sleep(1)
     check("early click did nothing", t.is_alive())
@@ -572,7 +601,9 @@ def script():
     time.sleep(1)
     check("closes again", js("return document.getElementById('island').dataset.mode") == "compact")
     t, out = ask("\n".join(f"echo step {i}" for i in range(80)) + "\nrm -rf ~")
-    time.sleep(1.5)
+    time.sleep(0.6)
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseenter'))")
+    time.sleep(1.2)
     check("long command must be read before allowing", js(BUTTONS)[2] == ["Scroll to the end to allow", True] and js(BUTTONS)[1] == ["Deny", False], js(BUTTONS))
     shot("long")
     js("const b = document.querySelector('.ask .body'); b.scrollTop = b.scrollHeight")

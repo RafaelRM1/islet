@@ -12,6 +12,7 @@ let phone = null
 let messages = null // stays null where the system has no such thing
 let gemini = null // the conversation, likewise
 let discord = null // servers, channels and the call you are in, likewise
+let layout = { edge: true }
 let row = [] // apps in the row of icons
 let picking = null // {apps, max}: installed apps to choose from, once Windows has listed them
 const SHOW = 15 // seconds a notification stays in the pill by itself
@@ -39,14 +40,9 @@ window.islet = {
     for (const s of data.sessions)
       // News that came in one go can hold a session's whole first turn.
       if (["finished", "error", "waiting"].includes(s.state) && (before.has(s.id) ? before.get(s.id) !== s.state : s.turnEnded && now() - s.turnEnded < 5)) recent = { id: s.id, until: now() + SHOW }
-    const fresh = data.requests.filter((r) => !seen.has(r.id))
+    // A request no longer opens the island: the pill shows it, and the island opens under the cursor.
     seen = new Set(data.requests.map((r) => r.id))
-    if (fresh.length && (view === "talk" || drafting())) {
-      // An open message stays until it is closed, opened or answered. It says that a request is waiting.
-    } else if (fresh.length) {
-      if (view !== "home") show("home")
-      setOpen(true)
-    } else if (!data.requests.length && !hovering && view === "home") setOpen(false)
+    if (!hovering && view === "home" && !hasKeyboard) setOpen(false)
     if (view === "talk") updateTalk()
     if (view === "gemini") updateGemini()
     render()
@@ -104,6 +100,12 @@ window.islet = {
     if (view === "chats") renderChats()
     render()
   },
+  // Stuck to the top edge or a little below it, as chosen in Settings.
+  layout(data) {
+    layout = data
+    document.documentElement.classList.toggle("edge", data.edge)
+    if (view === "settings" && screens) drawSettings()
+  },
   reply(id, value) {
     replies.get(id)?.(value)
     replies.delete(id)
@@ -146,17 +148,23 @@ $("pill").addEventListener("click", () => {
   if (!shown && s && !agents.requests.length && (s.canReply || s.message) && ["finished", "waiting", "error"].includes(s.state)) return talk({ session: s })
   setOpen(true)
 })
+// The island opens under the cursor, after a moment: a cursor on its way to the browser's tabs is not asking for it.
+const HOVER_OPEN = 200
+let enterTimer
 island.addEventListener("mouseenter", () => {
   hovering = true
   clearTimeout(leaveTimer)
+  clearTimeout(enterTimer)
+  if (!open) enterTimer = setTimeout(() => hovering && !open && setOpen(true), HOVER_OPEN)
 })
 document.documentElement.addEventListener("mouseleave", leave)
 island.addEventListener("mouseleave", leave)
 function leave() {
   hovering = false
+  clearTimeout(enterTimer)
   clearTimeout(leaveTimer)
-  // Unanswered requests and half-finished forms keep the island open.
-  leaveTimer = setTimeout(() => !agents.requests.length && view === "home" && setOpen(false), 650)
+  // It closes when the cursor leaves, unless something is being written in it or another view is open.
+  leaveTimer = setTimeout(() => !hovering && view === "home" && !hasKeyboard && setOpen(false), 650)
 }
 document.addEventListener("keydown", (e) => e.key === "Escape" && (view === "home" ? setOpen(false) : show("home")))
 
@@ -790,8 +798,12 @@ function drawSettings() {
     el("span", { class: "pin" }), el("strong", { text: s.name }), el("span", { text: `${s.rect[2]} × ${s.rect[3]}${s.primary ? " · main" : ""}` })),
     { left: px((s.rect[0] - left) * scale), top: px((s.rect[1] - top) * scale), width: px(s.rect[2] * scale - 6), height: px(s.rect[3] * scale - 6) }))),
   { width: px(wide * scale), height: px(high * scale) })
+  const edge = el("button", { class: "switch", type: "button", role: "switch", "aria-checked": String(layout.edge), "aria-label": "Stick to the top edge",
+    onclick: () => post("edge.set", { on: !layout.edge }) })
   box.replaceChildren(
     el("h2", { text: "Settings" }),
+    el("div", { class: "toggle" }, el("div", {}, el("h3", { text: "Stick to the top edge" }),
+      el("p", { class: "hint", text: "The closed island touches the top of the screen, and opens when the cursor rests on it. Off, it sits a little lower, clear of the browser's tabs." })), edge),
     el("h3", { text: "Screen" }),
     el("p", { class: "hint", text: screens.length > 1
       ? "Click a screen to move the island there. Islet remembers it, and goes back to the main screen while that one is not connected."
