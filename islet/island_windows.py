@@ -28,6 +28,9 @@ WS_POPUP = 0x80000000
 # Topmost, out of the taskbar, never activated, and drawn only by the web view (so it can be see-through).
 EX_TOPMOST, EX_TOOLWINDOW, EX_NOACTIVATE, EX_NOREDIRECTIONBITMAP = 0x8, 0x80, 0x08000000, 0x00200000
 GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE = -20, -1, 3
+WM_HOTKEY, HOTKEY_ID = 0x312, 1
+# Ctrl+Alt+I, from any program: the island slides up out of the screen, and back.
+HOTKEY_MODS, HOTKEY_KEY, HOTKEY_NAME = 0x1 | 0x2 | 0x4000, 0x49, "Ctrl+Alt+I"  # MOD_ALT | MOD_CONTROL | MOD_NOREPEAT, the I key
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x1, 0x2, 0x10, 0x40
 
 ctypes.windll.ole32.CoInitializeEx(None, 2)  # WebView2 needs a single-threaded apartment, set before .NET starts
@@ -124,6 +127,8 @@ class Island(Bridge):
             raise ctypes.WinError(ctypes.get_last_error())
         self.row, self.icons, self.picker, self.picker_names = [], {}, {}, {}  # apps in the row; key -> PNG; key -> id of apps the user may add
         self._load_row()
+        # Fails when another program, or another Islet, has these keys already. Settings says so.
+        self.hotkey = HOTKEY_NAME if _u.RegisterHotKey(self.hwnd, HOTKEY_ID, HOTKEY_MODS, HOTKEY_KEY) else None
         self._shape(self.rect)
         self.place()
         # Without this, .NET finishes asynchronous calls on other threads, where WebView2 refuses to work.
@@ -256,6 +261,9 @@ class Island(Bridge):
             return 0
         if message == WM_ERASEBKGND:
             return 1
+        if message == WM_HOTKEY and wparam == HOTKEY_ID:
+            self.toggle_gone()
+            return 0
         if message == WM_MOUSEACTIVATE and _u.GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & EX_NOACTIVATE:
             return MA_NOACTIVATE
         if message in (WM_DISPLAYCHANGE, WM_DPICHANGED) or (message == WM_SETTINGCHANGE and wparam == 0x2F):  # SPI_SETWORKAREA
@@ -394,6 +402,8 @@ class Island(Bridge):
         while _u.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
             _u.TranslateMessage(ctypes.byref(message))
             _u.DispatchMessageW(ctypes.byref(message))
+        if self.hotkey:
+            _u.UnregisterHotKey(self.hwnd, HOTKEY_ID)
         if self.controller:
             self.controller.Close()
         _u.DestroyWindow(self.hwnd)

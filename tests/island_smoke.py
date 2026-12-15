@@ -316,6 +316,32 @@ def check_settings():
     check("the gear again goes back", js("return document.getElementById('home').hidden") is False)
 
 
+def check_hiding():
+    gone = "return [document.getElementById('island').classList.contains('gone'), document.getElementById('island').dataset.mode]"
+    home()
+    if sandbox.WINDOWS:  # the shortcut reaches the window as WM_HOTKEY
+        island._u.PostMessageW(win.hwnd, island.WM_HOTKEY, island.HOTKEY_ID, 0)
+    else:
+        win._later(win.toggle_gone)
+    time.sleep(0.8)
+    check("the shortcut slides the island up out of the screen, closed", js(gone) == [True, "compact"] and shapes[-1] == [0, 0, 0, 0], (js(gone), shapes[-1:]))
+    js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseenter'))")
+    time.sleep(0.5)
+    check("away, a cursor does not open it", js(gone) == [True, "compact"])
+    win._later(win.toggle_gone)
+    time.sleep(0.8)
+    check("pressed again, it comes back", js(gone) == [False, "compact"] and shapes[-1][3] == 38 and shapes[-1][2] > 50, (js(gone), shapes[-1:]))
+    shot("back")
+    if sandbox.WINDOWS:
+        home()
+        js("document.getElementById('settings').click()")
+        time.sleep(0.6)
+        text = js("return document.getElementById('settings-view').textContent")
+        check("Settings tells the shortcut, or that another program has it", "Ctrl+Alt+I" in text, text)
+        js("document.getElementById('settings').click()")
+    away()
+
+
 def check_discord():
     from fake_discord import FakeDiscord
     from islet import discord_rpc
@@ -619,11 +645,13 @@ def script():
         check_gemini()
         check_discord()
         check_settings()
+        check_hiding()
         check_messages()
     else:
         check_apps_linux()
         check_messages_linux()
         check_settings()
+        check_hiding()
     js("document.getElementById('pill').click()")
     time.sleep(0.3)
     js("document.getElementById('phone').click()")

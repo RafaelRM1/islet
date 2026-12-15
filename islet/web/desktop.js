@@ -128,7 +128,7 @@ window.addEventListener("blur", () => (hasKeyboard = false))
 let hovering = false
 let leaveTimer
 function setOpen(value) {
-  if (open === value) return
+  if (open === value || (value && gone)) return // away with the shortcut, it opens only once it is back
   open = value
   if (!open) {
     view = "home"
@@ -346,14 +346,29 @@ new ResizeObserver(() => fit()).observe($("panel"))
 
 // Clicks outside the island must reach the windows below, so tell the app its shape.
 let shape = ""
-new ResizeObserver(() => {
+let gone = false // slid up out of the screen with the shortcut: nothing there takes clicks
+function sendShape() {
   const r = island.getBoundingClientRect()
-  const next = [r.left, r.top, r.width, r.height].map(Math.round).join()
+  const next = (gone ? [0, 0, 0, 0] : [r.left, r.top, r.width, r.height]).map(Math.round).join()
   if (next !== shape) {
     shape = next
     post("shape", { rect: next.split(",").map(Number) })
   }
-}).observe(island)
+}
+new ResizeObserver(() => !gone && sendShape()).observe(island)
+
+window.islet.gone = (on) => {
+  gone = on
+  if (on) {
+    clearTimeout(enterTimer)
+    setOpen(false)
+    island.classList.add("gone")
+    setTimeout(() => gone && sendShape(), 380) // once it has slid away
+  } else {
+    sendShape() // the region first, so the way down is seen
+    requestAnimationFrame(() => island.classList.remove("gone"))
+  }
+}
 
 // ---------------------------------------------------------------- one message or session, and your reply
 let talking = null // {key, message | session id, parts}
@@ -798,12 +813,16 @@ function drawSettings() {
     el("span", { class: "pin" }), el("strong", { text: s.name }), el("span", { text: `${s.rect[2]} × ${s.rect[3]}${s.primary ? " · main" : ""}` })),
     { left: px((s.rect[0] - left) * scale), top: px((s.rect[1] - top) * scale), width: px(s.rect[2] * scale - 6), height: px(s.rect[3] * scale - 6) }))),
   { width: px(wide * scale), height: px(high * scale) })
+  const shortcut = !layout.shortcuts ? null : layout.hotkey
+    ? el("p", { class: "hint" }, "Press ", el("kbd", { text: layout.hotkey }), " anywhere to slide the island up out of the screen, and again to bring it back.")
+    : el("p", { class: "warn", text: "Ctrl+Alt+I is taken by another program, so the shortcut that hides the island is off. Close that program and restart Islet." })
   const edge = el("button", { class: "switch", type: "button", role: "switch", "aria-checked": String(layout.edge), "aria-label": "Stick to the top edge",
     onclick: () => post("edge.set", { on: !layout.edge }) })
   box.replaceChildren(
     el("h2", { text: "Settings" }),
     el("div", { class: "toggle" }, el("div", {}, el("h3", { text: "Stick to the top edge" }),
       el("p", { class: "hint", text: "The closed island touches the top of the screen, and opens when the cursor rests on it. Off, it sits a little lower, clear of the browser's tabs." })), edge),
+    ...(shortcut ? [el("h3", { text: "Hide the island" }), shortcut] : []),
     el("h3", { text: "Screen" }),
     el("p", { class: "hint", text: screens.length > 1
       ? "Click a screen to move the island there. Islet remembers it, and goes back to the main screen while that one is not connected."

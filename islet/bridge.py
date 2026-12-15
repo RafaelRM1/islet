@@ -15,7 +15,7 @@ class Bridge:
 
     def connect_hub(self, hub):
         self.hub = hub
-        self.ready = self.watching = False
+        self.ready = self.watching = self.gone = False  # gone: slid up out of the screen with the shortcut
         self.queued = set()
         self.code = None
         hub.store.listeners.append(lambda: self.push("agents"))
@@ -36,7 +36,12 @@ class Bridge:
         return min(max(value, 0), 300) if isinstance(value, int) else 0
 
     def _layout(self):
-        return {"edge": self.hub.config.get("edge") is not False}
+        return {"edge": self.hub.config.get("edge") is not False, "hotkey": getattr(self, "hotkey", None), "shortcuts": hasattr(self, "hotkey")}
+
+    def toggle_gone(self):
+        """Slide the island up out of the screen, or back. It takes no clicks while it is away."""
+        self.gone = not self.gone
+        self._call("gone", self.gone)
 
     def _set_edge(self, on):
         self.hub.config.set("edge", bool(on))
@@ -105,6 +110,8 @@ class Bridge:
         if op == "ready":
             self.ready = True
             self._call("layout", self._layout())
+            if self.gone:
+                self._call("gone", True)
             for kind in ("agents", "status", "phone", *(["messages"] if hub.messages else []), *(["gemini"] if hub.gemini else []), *(["discord"] if hub.discord else [])):
                 self.push(kind)
         elif op == "shape":

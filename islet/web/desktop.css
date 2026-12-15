@@ -3,6 +3,11 @@ body { font: 13.5px/1.35 "Ubuntu Sans", Ubuntu, system-ui, sans-serif; color: va
 #island { position: relative; background: var(--bg); border-radius: 19px; overflow: hidden; width: 150px; height: 38px; box-shadow: 0 0 0 1px #ffffff14, 0 8px 28px #0007;
   transition: width .42s cubic-bezier(.3, 1.28, .42, 1), height .42s cubic-bezier(.3, 1.16, .42, 1), border-radius .3s ease; }
 #island[data-mode=open] { border-radius: 30px; }
+/* Slid up out of the screen with the shortcut, and back down. */
+#island { transition-property: width, height, border-radius, transform; }
+#island.gone { transform: translateY(calc(-100% - 60px)); transition: transform .36s cubic-bezier(.5, 0, .75, 0); }
+#island:not(.gone) { transition: width .42s cubic-bezier(.3, 1.28, .42, 1), height .42s cubic-bezier(.3, 1.16, .42, 1), border-radius .3s ease, transform .42s cubic-bezier(.3, 1.2, .42, 1); }
+kbd { font: 600 12px var(--mono); background: var(--raise-2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--text); }
 /* Stuck to the top edge, like a notch: nothing above it, square at the top. */
 .edge body { padding-top: 0; }
 .edge #island { border-radius: 0 0 19px 19px; }

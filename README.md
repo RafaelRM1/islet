@@ -61,6 +61,9 @@ for a moment; it closes when the cursor leaves. A request from an agent shows in
 In Settings (the sliders at the top right of the open island), turn off "Stick to the top edge" to have it sit
 34 pixels lower, clear of browser tabs; set `"top"` (pixels) in `config.json` to change that distance.
 
+On Windows, Ctrl+Alt+I from any program slides the island up out of the screen, where it takes no clicks, and
+again brings it back. If another program has that shortcut, Settings says so.
+
 With more than one screen, the sliders at the top right of the open island show them as they stand on your desk:
 click one to move the island there. Islet remembers it, and uses the main screen while that one is not connected.
 
