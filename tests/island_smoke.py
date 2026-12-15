@@ -328,9 +328,15 @@ def check_hiding():
     js("document.getElementById('island').dispatchEvent(new MouseEvent('mouseenter'))")
     time.sleep(0.5)
     check("away, a cursor does not open it", js(gone) == [True, "compact"])
+    box = "const r = document.getElementById('island'); return [r.offsetLeft, r.offsetTop, r.offsetWidth, r.offsetHeight]"
     win._later(win.toggle_gone)
     time.sleep(0.8)
-    check("pressed again, it comes back", js(gone) == [False, "compact"] and shapes[-1][3] == 38 and shapes[-1][2] > 50, (js(gone), shapes[-1:]))
+    check("pressed again, it comes back, and the window shows it where it is", js(gone) == [False, "compact"] and shapes[-1] == js(box), (js(gone), shapes[-1:], js(box)))
+    for i in range(6):  # quickly, many times: it always ends where it should
+        win._later(win.toggle_gone)
+        time.sleep(0.12 if i % 2 else 0.5)
+    time.sleep(0.8)
+    check("pressed many times, quickly, it ends up shown where it is", js(gone) == [False, "compact"] and shapes[-1] == js(box), (js(gone), shapes[-1:], js(box)))
     shot("back")
     if sandbox.WINDOWS:
         home()

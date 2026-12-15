@@ -348,8 +348,10 @@ new ResizeObserver(() => fit()).observe($("panel"))
 let shape = ""
 let gone = false // slid up out of the screen with the shortcut: nothing there takes clicks
 function sendShape() {
-  const r = island.getBoundingClientRect()
-  const next = (gone ? [0, 0, 0, 0] : [r.left, r.top, r.width, r.height]).map(Math.round).join()
+  // Where the island rests, not where an animation has it now: on its way back it is still above the screen,
+  // and a region measured then would hide it once it arrives.
+  const box = [island.offsetLeft, island.offsetTop, island.offsetWidth, island.offsetHeight]
+  const next = (gone ? [0, 0, 0, 0] : box).map(Math.round).join()
   if (next !== shape) {
     shape = next
     post("shape", { rect: next.split(",").map(Number) })
@@ -357,16 +359,18 @@ function sendShape() {
 }
 new ResizeObserver(() => !gone && sendShape()).observe(island)
 
+let goneTimer
 window.islet.gone = (on) => {
   gone = on
+  clearTimeout(goneTimer)
   if (on) {
     clearTimeout(enterTimer)
     setOpen(false)
     island.classList.add("gone")
-    setTimeout(() => gone && sendShape(), 380) // once it has slid away
+    goneTimer = setTimeout(() => gone && sendShape(), 260) // once it has slid away
   } else {
     sendShape() // the region first, so the way down is seen
-    requestAnimationFrame(() => island.classList.remove("gone"))
+    island.classList.remove("gone")
   }
 }
 
